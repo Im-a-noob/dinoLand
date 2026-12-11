@@ -1,0 +1,108 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme inline {
+  --font-display: var(--font-display), Georgia, serif;
+  --font-sans: var(--font-sans), system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, monospace;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #0d0a09;
+  color: #efe4d1;
+}
+
+canvas {
+  display: block;
+  touch-action: none;
+}
+
+@keyframes orbWaveSlow {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes orbPulseLow {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 0 24px rgba(239, 68, 68, 0.55),
+      0 0 18px rgba(220, 38, 38, 0.45);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 34px rgba(248, 113, 113, 0.9),
+      0 0 32px rgba(239, 68, 68, 0.85);
+  }
+}
+
+.orb-wave {
+  animation: orbWaveSlow 4.2s linear infinite;
+}
+
+.orb-wave-reverse {
+  animation: orbWaveSlow 5.8s linear infinite reverse;
+}
+
+.orb-low-alert {
+  animation: orbPulseLow 1.15s ease-in-out infinite;
+}
+
+.d3-stone-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(22, 16, 13, 0.96) 0%,
+    rgba(11, 8, 7, 0.98) 100%
+  );
+  border: 1px solid rgba(168, 129, 76, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(245, 212, 152, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.92),
+    0 20px 44px rgba(0, 0, 0, 0.78);
+}
+
+.d3-bevel-slot {
+  background: linear-gradient(180deg, #1b1310 0%, #0b0807 100%);
+  border: 1px solid rgba(168, 129, 76, 0.44);
+  box-shadow:
+    inset 0 1px 0 rgba(245, 206, 137, 0.18),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.9),
+    0 2px 8px rgba(0, 0, 0, 0.68);
+}
+
+.d3-brass-rule {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(168, 129, 76, 0) 0%,
+    rgba(196, 152, 88, 0.45) 50%,
+    rgba(168, 129, 76, 0) 100%
+  );
+}
+
+.d3-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.d3-scroll::-webkit-scrollbar-track {
+  background: rgba(13, 10, 8, 0.85);
+}
+
+.d3-scroll::-webkit-scrollbar-thumb {
+  background: rgba(168, 129, 76, 0.42);
+  border-radius: 2px;
+}
+
+.d3-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 167, 90, 0.72);
+}

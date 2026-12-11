@@ -1,0 +1,6 @@
+{
+  "name": "Dino Simulator — Prehistoric Island 3D",
+  "description": "High-performance 60 FPS 3D WebGL dinosaur survival simulator with egg-to-adult growth, four playable species, instanced prehistoric biomes, pack nesting, unlockable skins, and Chrome DevTools Protocol performance hooks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
