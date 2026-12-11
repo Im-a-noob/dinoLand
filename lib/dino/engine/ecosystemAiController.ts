@@ -41,9 +41,12 @@ import {
 } from '../types';
 import {
   buildPrehistoricWorld,
+  findNavPath,
   FoliageContactActor,
+  getActiveIslandLayout,
   getBiomeAt,
   getTerrainHeight,
+  getWalkableSurfaceHeight,
   ISLAND_RADIUS,
   isNearFreshWater,
   LAGOON_CENTER,
@@ -565,16 +568,16 @@ export function spawnAiDino(
           const a = Math.random() * Math.PI * 2;
           const cx =
             homeZone === 'golden_coast'
-              ? Math.cos(a) * (77 + Math.random() * 14)
-              : LAGOON_CENTER.x + Math.cos(a) * (3 + Math.random() * 15);
+              ? Math.cos(a) * (158 + Math.random() * 34)
+              : LAGOON_CENTER.x + Math.cos(a) * (6 + Math.random() * 28);
           const cz =
             homeZone === 'golden_coast'
-              ? Math.sin(a) * (77 + Math.random() * 14)
-              : LAGOON_CENTER.z + Math.sin(a) * (3 + Math.random() * 15);
+              ? Math.sin(a) * (158 + Math.random() * 34)
+              : LAGOON_CENTER.z + Math.sin(a) * (6 + Math.random() * 28);
           const h = getTerrainHeight(cx, cz);
           if (
             h < WATER_LEVEL - 0.8 &&
-            Math.hypot(cx - this.px, cz - this.pz) > 12
+            Math.hypot(cx - this.px, cz - this.pz) > 14
           ) {
             sx = cx;
             sz = cz;
@@ -586,12 +589,12 @@ export function spawnAiDino(
           const a = Math.random() * Math.PI * 2;
           const cx =
             homeZone === 'golden_coast'
-              ? Math.cos(a) * (70 + Math.random() * 18)
-              : zCfg.x + Math.cos(a) * (10 + Math.random() * zCfg.spread);
+              ? Math.cos(a) * (142 + Math.random() * 36)
+              : zCfg.x + Math.cos(a) * (14 + Math.random() * zCfg.spread);
           const cz =
             homeZone === 'golden_coast'
-              ? Math.sin(a) * (70 + Math.random() * 18)
-              : zCfg.z + Math.sin(a) * (10 + Math.random() * zCfg.spread);
+              ? Math.sin(a) * (142 + Math.random() * 36)
+              : zCfg.z + Math.sin(a) * (14 + Math.random() * zCfg.spread);
           const h = getTerrainHeight(cx, cz);
           const minPlayerGap = homeZone === 'core_valley' ? 16 : 22;
           if (
@@ -832,6 +835,9 @@ export function emitToast(
   // --- Main Simulation, Frustum/LOD Cull, & WebGL2 Render Loop ---
 
 export function updateAiDinosaurs(this: DinoSimEngine, dt: number): void {
+    let navSolvesThisFrame = 0;
+    const layout = getActiveIslandLayout();
+
     for (let i = this.aiDinos.length - 1; i >= 0; i--) {
       const d = this.aiDinos[i];
 
@@ -849,6 +855,7 @@ export function updateAiDinosaurs(this: DinoSimEngine, dt: number): void {
       d.attackAnim = Math.max(0, d.attackAnim - dt * 2.8);
       d.roarAnim = Math.max(0, d.roarAnim - dt * 1.2);
       d.hitReactAnim = Math.max(0, d.hitReactAnim - dt * 3.8);
+      d.navRepathTimer = Math.max(0, (d.navRepathTimer ?? 0) - dt);
       d.stateTimer -= dt;
 
       // 2. Bleed DoT processing
@@ -1049,9 +1056,16 @@ export function updateAiDinosaurs(this: DinoSimEngine, dt: number): void {
           }
 
           if (this.mode === 'playing') {
-            if (
+            const mudStealthScale = this.mudBathTimer > 0 && !d.isElite ? 0.52 : 1.0;
+            const aggroDist = (d.isElite ? 19 : 15) * mudStealthScale;
+            if (this.peacefulMode) {
+              if (!d.isPackMate && d.state === 'chase') {
+                d.state = 'wander';
+                d.stateTimer = 4;
+              }
+            } else if (
               (spec.diet === 'carnivore' || d.isElite) &&
-              distToPlayer < (d.isElite ? 19 : 15) &&
+              distToPlayer < aggroDist &&
               d.state !== 'flee'
             ) {
               if (d.isElite || d.species !== this.species || this.growth > 35) {
@@ -1062,7 +1076,7 @@ export function updateAiDinosaurs(this: DinoSimEngine, dt: number): void {
               spec.diet === 'herbivore' &&
               !d.isElite &&
               SPECIES_CATALOG[this.species].diet === 'carnivore' &&
-              distToPlayer < 14
+              distToPlayer < 14 * mudStealthScale
             ) {
               d.state = 'flee';
               d.stateTimer = 4.5;
@@ -1092,8 +1106,33 @@ export function updateAiDinosaurs(this: DinoSimEngine, dt: number): void {
                 d.windupTimer = d.windupDuration;
               }
             } else {
-              moveX = tx / td;
-              moveZ = tz / td;
+              let steerX = this.px;
+              let steerZ = this.pz;
+              if (spec.domain === 'land' && td > 8.5 && this.navmesh) {
+                if ((d.navRepathTimer ?? 0) <= 0 && navSolvesThisFrame < 3) {
+                  d.navPath = findNavPath(this.navmesh, d.x, d.z, this.px, this.pz);
+                  d.navPathIndex = 1;
+                  d.navRepathTimer = 1.6 + Math.random() * 0.8;
+                  navSolvesThisFrame++;
+                }
+                if (d.navPath && d.navPath.length > 1) {
+                  let idx = Math.min(d.navPathIndex ?? 1, d.navPath.length - 1);
+                  while (
+                    idx < d.navPath.length - 1 &&
+                    Math.hypot(d.navPath[idx].x - d.x, d.navPath[idx].z - d.z) < 2.6
+                  ) {
+                    idx++;
+                  }
+                  d.navPathIndex = idx;
+                  steerX = d.navPath[idx].x;
+                  steerZ = d.navPath[idx].z;
+                }
+              }
+              const sx = steerX - d.x;
+              const sz = steerZ - d.z;
+              const sd = Math.hypot(sx, sz) || 1;
+              moveX = sx / sd;
+              moveZ = sz / sd;
               desiredSpeed = spec.baseSpeed * (d.isElite ? 0.95 : 0.86);
             }
             if (distToPlayer > 30 || d.stateTimer <= 0) {
@@ -1102,26 +1141,62 @@ export function updateAiDinosaurs(this: DinoSimEngine, dt: number): void {
             }
           } else {
             if (d.stateTimer <= 0) {
-              d.state = Math.random() < 0.35 ? 'graze' : 'wander';
-              d.stateTimer = 3.5 + Math.random() * 5;
-              const a = Math.random() * Math.PI * 2;
-              const r = 8 + Math.random() * 20;
-              d.targetX = THREE.MathUtils.clamp(
-                d.homeX + Math.cos(a) * r,
-                -84,
-                84,
-              );
-              d.targetZ = THREE.MathUtils.clamp(
-                d.homeZ + Math.sin(a) * r,
-                -84,
-                84,
-              );
+              d.state = Math.random() < 0.32 ? 'graze' : 'wander';
+              d.stateTimer = 3.8 + Math.random() * 5;
+              if (spec.domain === 'land' && Math.random() < 0.28) {
+                // Occasional scenic cross-island patrol (bridge, plateau, lagoon shore)
+                const scenicTargets: Array<[number, number]> = [
+                  [layout.bridge.x, layout.bridge.z],
+                  [layout.plateau.x, layout.plateau.z],
+                  [layout.lagoonCenter.x + 16, layout.lagoonCenter.z - 8],
+                ];
+                const pick = scenicTargets[Math.floor(Math.random() * scenicTargets.length)];
+                d.targetX = pick[0] + (Math.random() - 0.5) * 6;
+                d.targetZ = pick[1] + (Math.random() - 0.5) * 6;
+              } else {
+                const a = Math.random() * Math.PI * 2;
+                const r = 8 + Math.random() * 20;
+                d.targetX = THREE.MathUtils.clamp(
+                  d.homeX + Math.cos(a) * r,
+                  -84,
+                  84,
+                );
+                d.targetZ = THREE.MathUtils.clamp(
+                  d.homeZ + Math.sin(a) * r,
+                  -84,
+                  84,
+                );
+              }
+              d.navRepathTimer = 0;
             }
             if (d.state === 'graze') {
               desiredSpeed = 0;
             } else {
-              const dx = d.targetX - d.x;
-              const dz = d.targetZ - d.z;
+              let steerX = d.targetX;
+              let steerZ = d.targetZ;
+              const rawDist = Math.hypot(d.targetX - d.x, d.targetZ - d.z);
+              if (spec.domain === 'land' && rawDist > 7.0 && this.navmesh) {
+                if ((d.navRepathTimer ?? 0) <= 0 && navSolvesThisFrame < 3) {
+                  d.navPath = findNavPath(this.navmesh, d.x, d.z, d.targetX, d.targetZ);
+                  d.navPathIndex = 1;
+                  d.navRepathTimer = 2.4 + Math.random() * 1.2;
+                  navSolvesThisFrame++;
+                }
+                if (d.navPath && d.navPath.length > 1) {
+                  let idx = Math.min(d.navPathIndex ?? 1, d.navPath.length - 1);
+                  while (
+                    idx < d.navPath.length - 1 &&
+                    Math.hypot(d.navPath[idx].x - d.x, d.navPath[idx].z - d.z) < 2.6
+                  ) {
+                    idx++;
+                  }
+                  d.navPathIndex = idx;
+                  steerX = d.navPath[idx].x;
+                  steerZ = d.navPath[idx].z;
+                }
+              }
+              const dx = steerX - d.x;
+              const dz = steerZ - d.z;
               const dd = Math.hypot(dx, dz);
               if (dd > 1.5) {
                 moveX = dx / dd;
@@ -1188,10 +1263,13 @@ export function updateAiDinosaurs(this: DinoSimEngine, dt: number): void {
         while (diff < -Math.PI) diff += Math.PI * 2;
         d.heading += diff * (1 - Math.exp(-6 * dt));
 
-        // Habitat-aware water/shore boundary checks
+        // Habitat-aware water/shore boundary checks (using bridge deck height too)
         const lookAheadX = d.x + moveX * 2.4;
         const lookAheadZ = d.z + moveZ * 2.4;
-        const nh = getTerrainHeight(lookAheadX, lookAheadZ);
+        const nh =
+          spec.domain === 'land'
+            ? getWalkableSurfaceHeight(lookAheadX, lookAheadZ)
+            : getTerrainHeight(lookAheadX, lookAheadZ);
         const canEnterWater =
           spec.domain === 'sky' ||
           spec.domain === 'aquatic' ||

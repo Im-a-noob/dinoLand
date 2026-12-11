@@ -198,18 +198,18 @@ function bakeWorldSyncFallback(
       const v = py / size;
       for (let px = 0; px < size; px++) {
         const u = px / size;
-        const macro = periodicFbm(u, v, 6, 13.7, 3);
-        const pebble = periodicFbm(u, v, 24, 57.3, 2);
-        const h = macro * 0.65 + pebble * 0.35;
+        const macro = periodicFbm(u, v, 4, 13.7, 3);
+        const softDetail = periodicFbm(u, v, 10, 57.3, 2);
+        const h = macro * 0.75 + softDetail * 0.25;
         hBuf[py * size + px] = h;
         const idx4 = (py * size + px) * 4;
-        orm[idx4] = clamp255(clamp(0.68 + h * 0.32, 0.5, 1.0) * 255);
-        orm[idx4 + 1] = clamp255(clamp(0.76 + (1 - h) * 0.2, 0.58, 0.96) * 255);
+        orm[idx4] = clamp255(clamp(0.84 + h * 0.16, 0.78, 1.0) * 255);
+        orm[idx4 + 1] = clamp255(clamp(0.72 + (1 - h) * 0.16, 0.65, 0.90) * 255);
         orm[idx4 + 2] = 0;
         orm[idx4 + 3] = 255;
       }
     }
-    return { normal: buildSobelNormalSync(hBuf, size, 2.8), orm };
+    return { normal: buildSobelNormalSync(hBuf, size, 1.1), orm };
   }
 
   if (kind === 'water') {
@@ -480,10 +480,26 @@ async function hydrateWorldChannelSet(
 // SMOOTH MULTI-BIOME PBR TERRAIN MATERIAL (ORM PACKED + WET SHORELINE + CLIFF)
 // ============================================================================
 
+export interface TerrainLayoutUniforms {
+  nestX: number;
+  nestZ: number;
+  lagoonX: number;
+  lagoonZ: number;
+  ridgeX: number;
+  ridgeZ: number;
+  shrineX: number;
+  shrineZ: number;
+  mud0X: number;
+  mud0Z: number;
+  mud1X: number;
+  mud1Z: number;
+}
+
 export function createPrehistoricTerrainMaterial(
   initialGroundTexture: THREE.CanvasTexture,
   disposables: Array<{ dispose: () => void }>,
   qualityTier: QualityTier = 'balanced',
+  layoutUniforms?: TerrainLayoutUniforms,
 ): THREE.MeshPhysicalMaterial {
   let disposed = false;
   disposables.push({
@@ -497,16 +513,16 @@ export function createPrehistoricTerrainMaterial(
     size,
     'rgb(128,128,255)',
     false,
-    28,
-    28,
+    40,
+    40,
     4,
   );
   const ormEntry = createStarterCanvasTexture(
     size,
     'rgb(220,218,0)',
     false,
-    28,
-    28,
+    40,
+    40,
     4,
     true,
   );
@@ -523,25 +539,46 @@ export function createPrehistoricTerrainMaterial(
     vertexColors: true,
     map: initialGroundTexture,
     normalMap: normalEntry.tex,
-    normalScale: new THREE.Vector2(0.72, 0.72),
+    normalScale: new THREE.Vector2(0.38, 0.38),
     roughnessMap: ormEntry.tex,
-    roughness: 1.0,
+    roughness: 0.92,
     aoMap: ormEntry.tex,
-    aoMapIntensity: 0.38,
-    metalness: 0.02,
+    aoMapIntensity: 0.2,
+    metalness: 0.0,
     clearcoat: 0.0,
-    clearcoatRoughness: 0.22,
-    sheen: 0.16,
-    sheenColor: new THREE.Color('#BBD69E'),
-    sheenRoughness: 0.85,
+    clearcoatRoughness: 0.25,
+    sheen: 0.22,
+    sheenColor: new THREE.Color('#DDF7B2'),
+    sheenRoughness: 0.82,
     flatShading: false,
-    envMapIntensity: 0.88,
+    envMapIntensity: 1.0,
   });
 
-  mat.customProgramCacheKey = () => 'prehistoric_pbr_terrain_v3';
+  const uCenters = layoutUniforms ?? {
+    nestX: 26,
+    nestZ: 24,
+    lagoonX: -28,
+    lagoonZ: 24,
+    ridgeX: 96,
+    ridgeZ: -86,
+    shrineX: 44,
+    shrineZ: 40,
+    mud0X: -6,
+    mud0Z: 56,
+    mud1X: -58,
+    mud1Z: -4,
+  };
+
+  mat.customProgramCacheKey = () => 'prehistoric_pbr_terrain_v7';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterLevel = { value: WATER_LEVEL };
     shader.uniforms.uTerrainSunDir = { value: CANONICAL_SUN_DIR };
+    shader.uniforms.uNestXZ = { value: new THREE.Vector2(uCenters.nestX, uCenters.nestZ) };
+    shader.uniforms.uLagoonXZ = { value: new THREE.Vector2(uCenters.lagoonX, uCenters.lagoonZ) };
+    shader.uniforms.uRidgeXZ = { value: new THREE.Vector2(uCenters.ridgeX, uCenters.ridgeZ) };
+    shader.uniforms.uShrineXZ = { value: new THREE.Vector2(uCenters.shrineX, uCenters.shrineZ) };
+    shader.uniforms.uMud0XZ = { value: new THREE.Vector2(uCenters.mud0X, uCenters.mud0Z) };
+    shader.uniforms.uMud1XZ = { value: new THREE.Vector2(uCenters.mud1X, uCenters.mud1Z) };
 
     shader.vertexShader =
       `varying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNorm;\n` +
@@ -556,25 +593,66 @@ export function createPrehistoricTerrainMaterial(
     );
 
     shader.fragmentShader =
-      `uniform float uWaterLevel;\nuniform vec3 uTerrainSunDir;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNorm;\n` +
+      `uniform float uWaterLevel;\nuniform vec3 uTerrainSunDir;\nuniform vec2 uNestXZ;\nuniform vec2 uLagoonXZ;\nuniform vec2 uRidgeXZ;\nuniform vec2 uShrineXZ;\nuniform vec2 uMud0XZ;\nuniform vec2 uMud1XZ;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNorm;\n` +
+      `float tHash2(vec2 p) { p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }\n` +
+      `float tValNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); return mix(mix(tHash2(i), tHash2(i + vec2(1.0, 0.0)), u.x), mix(tHash2(i + vec2(0.0, 1.0)), tHash2(i + vec2(1.0, 1.0)), u.x), u.y); }\n` +
+      `float tSegDist(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0); return length(pa - ba * h); }\n` +
       shader.fragmentShader;
 
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `
       #include <color_fragment>
-      float shoreH = vTerrainWorldPos.y - uWaterLevel;
-      float wetMask = 1.0 - smoothstep( -0.15, 0.95, shoreH );
-      float cliffMask = smoothstep( 0.88, 0.62, vTerrainWorldNorm.y );
-      float strata = sin( vTerrainWorldPos.y * 4.2 + sin( vTerrainWorldPos.x * 0.25 + vTerrainWorldPos.z * 0.25 ) * 1.4 ) * 0.5 + 0.5;
-      diffuseColor.rgb *= mix( 1.0, 0.74, wetMask * 0.75 );
-      diffuseColor.rgb *= mix( 1.0, 0.86 + strata * 0.24, cliffMask * 0.65 );
+      vec2 wXZ = vTerrainWorldPos.xz;
+      float macroN = tValNoise(wXZ * 0.045) * 0.68 + tValNoise(wXZ * 0.14) * 0.32;
+      float detailN = tValNoise(wXZ * 0.42 + vec2(macroN * 1.1));
 
-      float sunSlope = dot( normalize( vTerrainWorldNorm ), normalize( uTerrainSunDir ) );
-      float warmLift = smoothstep( 0.25, 0.92, sunSlope );
-      float coolShade = smoothstep( 0.15, -0.45, sunSlope );
-      diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.06, 1.02, 0.94 ), warmLift * 0.45 );
-      diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.86, 0.92, 1.02 ), coolShade * 0.35 );
+      // Kid-friendly bright storybook meadow splatting (smooth painterly color transitions)
+      float shoreH = vTerrainWorldPos.y - uWaterLevel;
+      float grassBand = smoothstep(0.55, 2.0, shoreH) * (1.0 - smoothstep(0.68, 0.42, vTerrainWorldNorm.y)) * (1.0 - smoothstep(15.0, 22.0, shoreH));
+      vec3 sunlitMeadow = vec3(0.46, 0.78, 0.30);
+      vec3 lushClover = vec3(0.28, 0.64, 0.27);
+      vec3 goldenSavanna = vec3(0.72, 0.76, 0.36);
+      diffuseColor.rgb = mix(diffuseColor.rgb, sunlitMeadow, smoothstep(0.48, 0.80, macroN) * grassBand * 0.34);
+      diffuseColor.rgb = mix(diffuseColor.rgb, lushClover, (1.0 - smoothstep(0.24, 0.52, macroN)) * grassBand * 0.28);
+      float sunHighlandMask = smoothstep(4.0, 11.5, shoreH) * smoothstep(0.56, 0.84, macroN) * grassBand;
+      diffuseColor.rgb = mix(diffuseColor.rgb, goldenSavanna, sunHighlandMask * 0.30);
+      diffuseColor.rgb *= (0.94 + detailN * 0.12);
+
+      // Clean warm sandy footpaths linking Spawn Nest -> Lagoon & Conduit Shrine -> Mountain Foothills
+      float pWarp = (tValNoise(wXZ * 0.08) - 0.5) * 3.4;
+      vec2 lagEdge = mix(uNestXZ, uLagoonXZ, 0.55);
+      float dLagPath = tSegDist(wXZ, uNestXZ, lagEdge) + pWarp * 0.45;
+      float dShrinePath = tSegDist(wXZ, uNestXZ, uShrineXZ) + pWarp * 0.4;
+      float dRidgePath = tSegDist(wXZ, uShrineXZ, uRidgeXZ) + pWarp * 0.65;
+      float pathDist = min(dLagPath, min(dShrinePath, dRidgePath));
+      float pathMask = (1.0 - smoothstep(1.2, 3.4, pathDist)) * smoothstep(0.75, 1.35, shoreH) * (1.0 - smoothstep(10.0, 16.0, shoreH));
+      vec3 warmSandTrail = mix(vec3(0.84, 0.74, 0.50), vec3(0.92, 0.82, 0.58), detailN);
+      diffuseColor.rgb = mix(diffuseColor.rgb, warmSandTrail, pathMask * 0.55);
+
+      // Mudpool clay rings (kept strictly localized around mud basins)
+      float mudD = min(length(wXZ - uMud0XZ), length(wXZ - uMud1XZ));
+      float mudMask = 1.0 - smoothstep(3.4, 7.2, mudD);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.27, 0.19), mudMask * 0.65);
+
+      // Gentle sunlit beach sand shimmer near waterline
+      float wetMask = 1.0 - smoothstep(-0.22, 0.75, shoreH);
+      diffuseColor.rgb *= mix(1.0, 0.84, wetMask * 0.65);
+
+      // Warm stylized sandstone mountain cliffs & crisp storybook snow/mist peak caps
+      float cliffMask = smoothstep(0.84, 0.52, vTerrainWorldNorm.y);
+      float strata = sin(vTerrainWorldPos.y * 2.5 + sin(wXZ.x * 0.16 + wXZ.y * 0.15) * 1.4) * 0.5 + 0.5;
+      vec3 cliffRockCol = mix(vec3(0.56, 0.52, 0.48), vec3(0.74, 0.69, 0.62), strata);
+      diffuseColor.rgb = mix(diffuseColor.rgb, cliffRockCol, cliffMask * 0.62);
+
+      float peakSnow = smoothstep(24.0, 29.5, vTerrainWorldPos.y) * smoothstep(0.58, 0.85, vTerrainWorldNorm.y);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.98, 1.0), peakSnow * 0.85);
+
+      float sunSlope = dot(normalize(vTerrainWorldNorm), normalize(uTerrainSunDir));
+      float warmLift = smoothstep(0.18, 0.90, sunSlope);
+      float coolShade = smoothstep(0.15, -0.45, sunSlope);
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(1.08, 1.04, 0.94), warmLift * 0.42);
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.90, 0.95, 1.06), coolShade * 0.28);
       `,
     );
 
@@ -583,10 +661,12 @@ export function createPrehistoricTerrainMaterial(
       `
       #include <roughnessmap_fragment>
       float shoreRoughH = vTerrainWorldPos.y - uWaterLevel;
-      float shoreWet = 1.0 - smoothstep( -0.1, 0.85, shoreRoughH );
-      float cliffSlope = smoothstep( 0.86, 0.6, vTerrainWorldNorm.y );
-      roughnessFactor = mix( roughnessFactor, 0.24, shoreWet * 0.85 );
-      roughnessFactor = mix( roughnessFactor, 0.72, cliffSlope * 0.45 );
+      float shoreWet = 1.0 - smoothstep(-0.1, 0.92, shoreRoughH);
+      float cliffSlope = smoothstep(0.86, 0.58, vTerrainWorldNorm.y);
+      float mudRoughD = min(length(vTerrainWorldPos.xz - uMud0XZ), length(vTerrainWorldPos.xz - uMud1XZ));
+      float mudWet = 1.0 - smoothstep(3.6, 6.8, mudRoughD);
+      roughnessFactor = mix(roughnessFactor, 0.22, max(shoreWet * 0.85, mudWet * 0.65));
+      roughnessFactor = mix(roughnessFactor, 0.72, cliffSlope * 0.45);
       `,
     );
   };
@@ -636,9 +716,9 @@ export function createCinematicWaterMaterial(
   );
 
   const uTime = { value: 0 };
-  const uShallowColor = { value: new THREE.Color('#34B8AE') };
-  const uDeepColor = { value: new THREE.Color('#0E4E66') };
-  const uFoamColor = { value: new THREE.Color('#EAF8FA') };
+  const uShallowColor = { value: new THREE.Color('#46EBDC') };
+  const uDeepColor = { value: new THREE.Color('#1885C9') };
+  const uFoamColor = { value: new THREE.Color('#FFFFFF') };
   const uWaterLevel = { value: WATER_LEVEL };
   // Pre-allocated uniform array: vec4(x, z, age, amplitude) — zero per-frame GC
   const rippleVecs: THREE.Vector4[] = Array.from(
@@ -648,7 +728,7 @@ export function createCinematicWaterMaterial(
   const uRipples = { value: rippleVecs };
 
   const mat = new THREE.MeshPhysicalMaterial({
-    color: '#228B8F',
+    color: '#2CCAD6',
     normalMap: normalEntry.tex,
     normalScale: new THREE.Vector2(0.58, 0.58),
     roughness: 0.1,
@@ -658,7 +738,7 @@ export function createCinematicWaterMaterial(
     ior: 1.333,
     reflectivity: 0.95,
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.82,
     flatShading: false,
     envMapIntensity: 1.45,
   });
@@ -791,6 +871,7 @@ export function createCinematicWaterMaterial(
 // ============================================================================
 
 export interface WorldPropPbrTextures {
+  barkAlbedo: THREE.CanvasTexture;
   barkNormal: THREE.CanvasTexture;
   /** Packed ORM (R=AO, G=Roughness, channel=0) */
   barkRough: THREE.CanvasTexture;
@@ -799,6 +880,9 @@ export interface WorldPropPbrTextures {
   palmBarkNormal: THREE.CanvasTexture;
   palmFrondAlbedo: THREE.CanvasTexture;
   fernFrondAlbedo: THREE.CanvasTexture;
+  coniferBoughAlbedo: THREE.CanvasTexture;
+  broadleafClusterAlbedo: THREE.CanvasTexture;
+  grassTuftAlbedo: THREE.CanvasTexture;
   leafNormal: THREE.CanvasTexture;
   rockAlbedo: THREE.CanvasTexture;
   rockNormal: THREE.CanvasTexture;
@@ -905,49 +989,288 @@ function createPrehistoricFernFrondTexture(
   ctx.clearRect(0, 0, w, h);
 
   const cx = w * 0.5;
-  const pairs = 15;
+  const pairs = 20;
   for (let i = 0; i < pairs; i++) {
     const t = i / (pairs - 1);
-    const yBase = h * (0.9 - t * 0.82);
-    const env = Math.sin(Math.pow(t, 0.65) * Math.PI) * 0.92 + 0.14 * (1 - t);
-    const len = w * 0.42 * env;
-    const pinnaW = (7.5 + (1 - t) * 5.2) * scaleK;
+    const yBase = h * (0.93 - t * 0.85);
+    const env = Math.sin(Math.pow(t, 0.62) * Math.PI) * 0.96 + 0.14 * (1 - t);
+    const len = w * 0.44 * env;
+    const pinnaW = (6.8 + (1 - t) * 4.8) * scaleK;
 
     for (const side of [-1, 1]) {
       const tipX = cx + side * len;
-      const tipY = yBase - (12 + t * 10) * scaleK;
+      const tipY = yBase - (16 + t * 12) * scaleK;
       const grad = ctx.createLinearGradient(cx, yBase, tipX, tipY);
-      grad.addColorStop(0, '#85A664');
-      grad.addColorStop(0.55, '#B6D68E');
-      grad.addColorStop(1, '#DCEEB8');
+      grad.addColorStop(0, '#5A853E');
+      grad.addColorStop(0.5, '#89B95D');
+      grad.addColorStop(1, '#CAE594');
 
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.moveTo(cx, yBase + pinnaW * 0.42);
+      ctx.moveTo(cx, yBase + pinnaW * 0.44);
       ctx.quadraticCurveTo(
         cx + side * len * 0.48,
-        yBase - pinnaW * 0.62,
+        yBase - pinnaW * 0.72,
         tipX,
         tipY,
       );
       ctx.quadraticCurveTo(
-        cx + side * len * 0.52,
-        yBase + pinnaW * 0.45,
+        cx + side * len * 0.54,
+        yBase + pinnaW * 0.46,
         cx,
         yBase - pinnaW * 0.25,
       );
       ctx.closePath();
       ctx.fill();
+
+      // Central pinna vein
+      ctx.strokeStyle = 'rgba(220, 242, 165, 0.42)';
+      ctx.lineWidth = Math.max(0.6, 0.9 * scaleK);
+      ctx.beginPath();
+      ctx.moveTo(cx, yBase);
+      ctx.quadraticCurveTo(cx + side * len * 0.5, yBase - pinnaW * 0.16, tipX, tipY);
+      ctx.stroke();
     }
   }
 
-  ctx.strokeStyle = '#73904C';
-  ctx.lineWidth = Math.max(1.8, 4.2 * scaleK);
+  ctx.strokeStyle = '#607F3E';
+  ctx.lineWidth = Math.max(1.8, 4.4 * scaleK);
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(cx, h * 0.98);
-  ctx.lineTo(cx, h * 0.08);
+  ctx.lineTo(cx, h * 0.06);
   ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createPrehistoricBarkAlbedoTexture(
+  qualityTier: QualityTier,
+): THREE.CanvasTexture {
+  const size = resolveWorldTexSize(qualityTier, 256);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  for (let py = 0; py < size; py++) {
+    const v = py / size;
+    for (let px = 0; px < size; px++) {
+      const u = px / size;
+      const warp = periodicNoise(u, v, 4, 8.7) * 0.16;
+      const furrow = Math.sin((u + warp * 0.5) * Math.PI * 2 * 10) * 0.5 + 0.5;
+      const flake = periodicFbm(u, v, 8, 22.4, 3);
+      const grain = periodicFbm(u * 2, v, 16, 47.9, 2);
+      const ridge = clamp(furrow * 0.56 + flake * 0.32 + grain * 0.12, 0, 1);
+      const moss = clamp((periodicFbm(u, v, 4, 91.2, 2) - 0.62) * 3.1, 0, 1);
+
+      const r = THREE.MathUtils.lerp(56, 152, ridge) * (1 - moss * 0.35) + 64 * moss * 0.35;
+      const g = THREE.MathUtils.lerp(40, 114, ridge) * (1 - moss * 0.35) + 96 * moss * 0.35;
+      const b = THREE.MathUtils.lerp(28, 84, ridge) * (1 - moss * 0.35) + 46 * moss * 0.35;
+
+      const idx4 = (py * size + px) * 4;
+      data[idx4] = clamp255(r);
+      data[idx4 + 1] = clamp255(g);
+      data[idx4 + 2] = clamp255(b);
+      data[idx4 + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 3);
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createConiferBoughTexture(
+  qualityTier: QualityTier,
+): THREE.CanvasTexture {
+  const size = qualityTier === 'ultra' ? 256 : qualityTier === 'balanced' ? 192 : 128;
+  const k = size / 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const cx = size * 0.5;
+  const cy = size * 0.52;
+
+  // Radial Araucaria / Ancient Pine bough spray with woody branchlet ribs + dense needled twigs
+  const subBranches = 9;
+  for (let b = 0; b < subBranches; b++) {
+    const baseAng = -Math.PI * 0.5 + ((b / (subBranches - 1)) - 0.5) * 4.5 + (hash2D(b, 3, 12.1) - 0.5) * 0.25;
+    const bLen = size * (0.34 + hash2D(b, 7, 19.4) * 0.11);
+    const bx1 = cx + Math.cos(baseAng) * bLen;
+    const by1 = cy + Math.sin(baseAng) * bLen;
+
+    // Needles densely arrayed along branchlet
+    const needleCount = 26;
+    for (let n = 0; n < needleCount; n++) {
+      const nt = 0.14 + (n / (needleCount - 1)) * 0.86;
+      const sx = THREE.MathUtils.lerp(cx, bx1, nt);
+      const sy = THREE.MathUtils.lerp(cy, by1, nt);
+      for (const side of [-1, 1]) {
+        const splay = baseAng + side * (0.48 + (1 - nt) * 0.25) + (hash2D(n, b * 3 + side, 51.3) - 0.5) * 0.22;
+        const nLen = (15 + (1 - Math.abs(nt - 0.45)) * 12) * k;
+        const ex = sx + Math.cos(splay) * nLen;
+        const ey = sy + Math.sin(splay) * nLen;
+        const nW = (2.8 + (1 - nt) * 1.4) * k;
+
+        const darkFactor = 0.62 + nt * 0.36;
+        const greenShift = Math.floor((hash2D(n, b + 11, 71.7) - 0.5) * 24);
+        const rC = clamp255((68 + greenShift * 0.4) * darkFactor);
+        const gC = clamp255((132 + greenShift) * darkFactor);
+        const bC = clamp255((54 + greenShift * 0.3) * darkFactor);
+
+        ctx.strokeStyle = `rgb(${rC},${gC},${bC})`;
+        ctx.lineWidth = nW;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      }
+    }
+
+    // Center woody twig rib
+    ctx.strokeStyle = '#4E3B28';
+    ctx.lineWidth = Math.max(1.2, 2.8 * k);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(bx1, by1);
+    ctx.stroke();
+  }
+
+  // Dense core needle cluster masking center joint
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2 + hash2D(i, 9, 4.2) * 0.3;
+    const rad = (18 + hash2D(i, 15, 8.8) * 32) * k;
+    ctx.strokeStyle = i % 2 === 0 ? '#5D9B45' : '#437A32';
+    ctx.lineWidth = Math.max(1.5, 3.4 * k);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createBroadleafClusterTexture(
+  qualityTier: QualityTier,
+): THREE.CanvasTexture {
+  const size = qualityTier === 'ultra' ? 256 : qualityTier === 'balanced' ? 192 : 128;
+  const k = size / 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const cx = size * 0.5;
+  const cy = size * 0.52;
+  const leaves = 28;
+  for (let i = 0; i < leaves; i++) {
+    const ring = i < 16 ? 1.0 : i < 24 ? 0.62 : 0.28;
+    const ang = (i / (ring === 1 ? 16 : ring === 0.62 ? 8 : 4)) * Math.PI * 2 + i * 0.41;
+    const dist = size * 0.27 * ring + (hash2D(i, 2, 11.4) - 0.5) * 14 * k;
+    const lx = cx + Math.cos(ang) * dist;
+    const ly = cy + Math.sin(ang) * dist;
+    const lLen = (34 + hash2D(i, 5, 29.1) * 16) * k;
+    const lWid = lLen * (0.44 + hash2D(i, 9, 37.2) * 0.14);
+
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(ang);
+
+    const shade = 0.72 + (1 - ring) * 0.15 + hash2D(i, 12, 43.9) * 0.28;
+    const grad = ctx.createLinearGradient(-lLen * 0.45, 0, lLen * 0.55, 0);
+    grad.addColorStop(0, `rgb(${clamp255(58 * shade)},${clamp255(108 * shade)},${clamp255(44 * shade)})`);
+    grad.addColorStop(0.55, `rgb(${clamp255(94 * shade)},${clamp255(152 * shade)},${clamp255(62 * shade)})`);
+    grad.addColorStop(1, `rgb(${clamp255(146 * shade)},${clamp255(196 * shade)},${clamp255(86 * shade)})`);
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(-lLen * 0.45, 0);
+    ctx.quadraticCurveTo(0, -lWid, lLen * 0.55, 0);
+    ctx.quadraticCurveTo(0, lWid, -lLen * 0.45, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Central leaf midrib
+    ctx.strokeStyle = 'rgba(205, 234, 146, 0.45)';
+    ctx.lineWidth = Math.max(0.8, 1.3 * k);
+    ctx.beginPath();
+    ctx.moveTo(-lLen * 0.42, 0);
+    ctx.lineTo(lLen * 0.5, 0);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createGrassTuftTexture(
+  qualityTier: QualityTier,
+): THREE.CanvasTexture {
+  const size = qualityTier === 'ultra' ? 192 : qualityTier === 'balanced' ? 128 : 96;
+  const k = size / 192;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const blades = 18;
+  for (let i = 0; i < blades; i++) {
+    const t = (i / (blades - 1)) - 0.5; // -0.5 .. +0.5
+    const baseX = size * (0.5 + t * 0.55);
+    const lean = t * 52 * k + (hash2D(i, 3, 21.7) - 0.5) * 26 * k;
+    const tipY = (14 + Math.abs(t) * 32 + hash2D(i, 8, 14.3) * 28) * k;
+    const tipX = clamp(baseX + lean, 8 * k, size - 8 * k);
+    const baseW = (6 + hash2D(i, 1, 6.2) * 3.5) * k;
+
+    const grad = ctx.createLinearGradient(baseX, size, tipX, tipY);
+    grad.addColorStop(0, '#365824');
+    grad.addColorStop(0.55, '#64983E');
+    grad.addColorStop(1, '#B8D466');
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(baseX - baseW * 0.5, size);
+    ctx.quadraticCurveTo(baseX + lean * 0.35 - baseW * 0.25, (size + tipY) * 0.52, tipX, tipY);
+    ctx.quadraticCurveTo(baseX + lean * 0.35 + baseW * 0.25, (size + tipY) * 0.52, baseX + baseW * 0.5, size);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1038,6 +1361,10 @@ export function createWorldPropPbrTextures(
   );
   const palmFrondAlbedo = createFeatheredPalmFrondTexture(qualityTier);
   const fernFrondAlbedo = createPrehistoricFernFrondTexture(qualityTier);
+  const barkAlbedo = createPrehistoricBarkAlbedoTexture(qualityTier);
+  const coniferBoughAlbedo = createConiferBoughTexture(qualityTier);
+  const broadleafClusterAlbedo = createBroadleafClusterTexture(qualityTier);
+  const grassTuftAlbedo = createGrassTuftTexture(qualityTier);
 
   // 4. Stratified Granite & Basalt Albedo + Normal + Packed ORM
   const rockAlbedoEntry = createStarterCanvasTexture(
@@ -1075,12 +1402,16 @@ export function createWorldPropPbrTextures(
   assetCacheTelemetry.memoryHits++;
 
   disposables.push(
+    barkAlbedo,
     barkNormalEntry.tex,
     barkOrmEntry.tex,
     palmAlbedoEntry.tex,
     palmNormalEntry.tex,
     palmFrondAlbedo,
     fernFrondAlbedo,
+    coniferBoughAlbedo,
+    broadleafClusterAlbedo,
+    grassTuftAlbedo,
     leafNormalEntry.tex,
     rockAlbedoEntry.tex,
     rockNormalEntry.tex,
@@ -1088,6 +1419,7 @@ export function createWorldPropPbrTextures(
   );
 
   return {
+    barkAlbedo,
     barkNormal: barkNormalEntry.tex,
     barkRough: barkOrmEntry.tex,
     barkOrm: barkOrmEntry.tex,
@@ -1095,6 +1427,9 @@ export function createWorldPropPbrTextures(
     palmBarkNormal: palmNormalEntry.tex,
     palmFrondAlbedo,
     fernFrondAlbedo,
+    coniferBoughAlbedo,
+    broadleafClusterAlbedo,
+    grassTuftAlbedo,
     leafNormal: leafNormalEntry.tex,
     rockAlbedo: rockAlbedoEntry.tex,
     rockNormal: rockNormalEntry.tex,

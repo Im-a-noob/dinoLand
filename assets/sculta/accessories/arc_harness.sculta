@@ -1,0 +1,29 @@
+# Arc Reactor Harness - Parametric CAD Accessory (Mounted on bodyPivot)
+# Sliders: chest_span, core_radius, pod_spread, armor_thick
+
+chest_span = 1.0
+core_radius = 1.0
+pod_spread = 1.0
+armor_thick = 1.0
+
+# Contoured chest armor breastplate with hexagonal cutout socket
+_chest_y = -0.88
+_chest_z = 0.04
+_plate = box(0.66 * chest_span, 0.16 * armor_thick, 0.46) | bevel("all", 0.025) | rot(18, 0, 0) | move(0, _chest_y, _chest_z)
+_socket_cut = cyl(0.22 * core_radius, 0.22, segs=6) | rot(90 + 18, 0, 0) | move(0, _chest_y - 0.03, _chest_z - 0.01)
+_bezel = pipe(0.25 * core_radius, 0.17 * core_radius, 0.10, segs=6) | bevel("outer_rim", 0.012) | rot(90 + 18, 0, 0) | move(0, _chest_y - 0.06, _chest_z - 0.02)
+
+# Dorsal spine strap & shoulder armor mounts
+_collar_L = box(0.14, 0.44, 0.12 * armor_thick) | bevel("all", 0.018) | rot(0, 12, -16) | move(0.32 * chest_span, _chest_y + 0.18, _chest_z + 0.24)
+_collar_R = _collar_L | mirror(x)
+_pod_L = box(0.18, 0.36, 0.16 * armor_thick) | bevel("all", 0.022) | rot(0, -14, 0) | move(0.48 * pod_spread, -0.32, 0.42)
+_pod_R = _pod_L | mirror(x)
+
+harness_armor = _plate | cut(_socket_cut) | add(_collar_L) | add(_collar_R) | add(_pod_L) | add(_pod_R) | smooth(25) | mat("titanium_red", color=(0.64, 0.14, 0.14), metallic=0.82, roughness=0.26)
+harness_gold = _bezel | smooth(20) | mat("gold_alloy", color=(0.92, 0.72, 0.26), metallic=0.90, roughness=0.20)
+
+# Glowing cyan Arc Reactor core + shoulder thruster nozzles
+_core_disc = cyl(0.165 * core_radius, 0.08, segs=6) | rot(90 + 18, 0, 0) | move(0, _chest_y - 0.06, _chest_z - 0.02)
+_thruster_L = cyl(0.055, 0.38, segs=10) | rot(90, 0, 0) | move(0.48 * pod_spread, -0.32, 0.42)
+_thruster_R = _thruster_L | mirror(x)
+harness_glow = _core_disc | add(_thruster_L) | add(_thruster_R) | smooth(30) | mat("arc_cyan", color=(0.24, 0.84, 1.00), emissive=(0.24, 0.84, 1.00), emissive_strength=2.4, roughness=0.15)

@@ -1,0 +1,194 @@
+# Triceratops — Quaternius-Calibrated Sculpted Sculta-Pipe Model (World Meters)
+# Reference: Quaternius Triceratops.obj (W~1.23m, H~1.86m, L~4.40m)
+
+hs = 1.0
+sn = 1.0
+jd = 1.0
+mb = 1.0
+lb = 1.0
+tl = 1.0
+fs = 1.0
+ct = 1.0
+
+def sqc(t, sq) = cos(t) * (1 + sq * sin(t) * sin(t))
+def sqs(t, sq) = sin(t) * (1 + sq * cos(t) * cos(t))
+def oval(rx, ry, cy=0, n=14, sq=0.22) = [(sqc(i * 2 * pi / n, sq) * rx, cy + sqs(i * 2 * pi / n, sq) * ry) for i in range(n)]
+def egg(rx, ry_top, ry_bot, cy=0, n=14) = [(sqc(i * 2 * pi / n, 0.18) * rx, cy + sqs(i * 2 * pi / n, 0.20) * ((ry_top + ry_bot) * 0.5) + abs(sqs(i * 2 * pi / n, 0.20)) * ((ry_top - ry_bot) * 0.5)) for i in range(n)]
+
+_sn_tip = 1.62 + 0.62 * hs * sn
+_tail_tip = -2.20 * tl
+
+# 1. Wide low tank spine with tail flick + heavy ribcage + massive head
+_spine = loft([
+  (_tail_tip, oval(0.048, 0.048, 0.72, 10, 0.12)),
+  (-1.82 * tl, oval(0.095 * mb, 0.110 * mb, 0.56, 12, 0.18)),
+  (-1.25 * tl, oval(0.220 * mb, 0.245 * mb, 0.76, 12, 0.22)),
+  (-0.55, egg(0.450 * mb, 0.440 * mb, 0.500 * mb, 1.06, 14)),
+  (0.05, egg(0.500 * mb, 0.480 * mb, 0.540 * mb, 1.12, 14)),
+  (0.65, egg(0.435 * mb, 0.410 * mb, 0.480 * mb, 1.08, 14)),
+  (1.12, oval(0.320 * hs, 0.340 * hs, 1.04, 14, 0.24)),
+  (1.48, egg(0.335 * hs, 0.320 * hs, 0.300 * hs, 1.12, 14)),
+  (1.78, egg(0.265 * hs, 0.250 * hs, 0.230 * hs, 1.12, 14)),
+  (2.04 + 0.30 * (sn - 1), oval(0.180 * hs, 0.180 * hs, 1.08, 12, 0.26)),
+  (_sn_tip, oval(0.088 * hs, 0.096 * hs, 1.02, 10, 0.20))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+
+# 2. Iconic flared scalloped ceratopsian shield frill integrated seamlessly with skull
+_frill_shield = (
+  extrude2d([
+    (-0.56 * hs * fs, -0.18 * hs * fs),
+    (-0.50 * hs * fs, 0.44 * hs * fs),
+    (-0.22 * hs * fs, 0.62 * hs * fs),
+    (0.00, 0.66 * hs * fs),
+    (0.22 * hs * fs, 0.62 * hs * fs),
+    (0.50 * hs * fs, 0.44 * hs * fs),
+    (0.56 * hs * fs, -0.18 * hs * fs),
+    (0.32 * hs * fs, -0.34 * hs * fs),
+    (-0.32 * hs * fs, -0.34 * hs * fs)
+  ], -0.08 * hs, 0.08 * hs)
+  | rot(54, 0, 0)
+  | move(0, -1.24, 1.38 + 0.14 * (fs - 1))
+)
+
+# Brow ridges & jugal cheek bosses
+_jugal_L = sphere(0.14 * hs, segs=10) | scale(0.90, 1.35, 0.90) | move(0.26 * hs, -1.52, 1.08)
+_brow_ridge_L = sphere(0.11 * hs, segs=10) | scale(0.95, 1.30, 0.95) | move(0.21 * hs, -1.62, 1.36)
+
+# 3. Muscular slightly bowed front pillar legs (+X ~ 0.43m, Z ~ +0.86m)
+_shoulder_L = sphere(0.22 * lb, segs=10) | scale(0.88, 1.20, 1.15) | move(0.38 * lb, -0.78, 1.04)
+_upper_arm_L = sweep(oval(0.155 * lb, 0.175 * lb, 0, 10, 0.2), [(0.38 * lb, -0.78, 1.04), (0.46 * lb, -0.66, 0.58)], scale_end=0.76)
+_forearm_L = sweep(oval(0.125 * lb, 0.135 * lb, 0, 10, 0.2), [(0.46 * lb, -0.66, 0.60), (0.44 * lb, -0.78, 0.12)], scale_end=0.88)
+_ffoot_pad_L = sphere(0.135 * lb, segs=10) | scale(1.15, 1.25, 0.60) | move(0.44 * lb, -0.82, 0.075)
+_ftoe_c_L = sweep(oval(0.056 * lb, 0.054 * lb, 0, 8, 0.2), [(0.44 * lb, -0.82, 0.060), (0.44 * lb, -1.04 * lb, 0.054)], scale_end=0.80)
+_ftoe_i_L = sweep(oval(0.052 * lb, 0.050 * lb, 0, 8, 0.2), [(0.38 * lb, -0.82, 0.058), (0.32 * lb, -1.00 * lb, 0.052)], scale_end=0.80)
+_ftoe_o_L = sweep(oval(0.052 * lb, 0.050 * lb, 0, 8, 0.2), [(0.50 * lb, -0.82, 0.058), (0.56 * lb, -1.00 * lb, 0.052)], scale_end=0.80)
+_front_L = _shoulder_L | add(_upper_arm_L) | add(_forearm_L) | add(_ffoot_pad_L) | add(_ftoe_c_L) | add(_ftoe_i_L) | add(_ftoe_o_L)
+
+# 4. Strong muscular bent hind legs (+X ~ 0.44m, Z ~ -0.45m)
+_hip_haunch_L = sphere(0.26 * lb, segs=10) | scale(0.88, 1.30, 1.18) | move(0.38 * lb, 0.45, 1.12)
+_thigh_L = sweep(oval(0.195 * lb, 0.235 * lb, 0, 12, 0.22), [(0.38 * lb, 0.45, 1.12), (0.46 * lb, 0.16, 0.68)], scale_end=0.72)
+_knee_L = sphere(0.15 * lb, segs=10) | scale(0.95, 1.10, 1.05) | move(0.46 * lb, 0.18, 0.68)
+_calf_L = sweep(oval(0.145 * lb, 0.165 * lb, 0, 10, 0.20), [(0.46 * lb, 0.18, 0.68), (0.45 * lb, 0.52, 0.34)], scale_end=0.72)
+_instep_L = sweep(oval(0.115 * lb, 0.125 * lb, 0, 10, 0.20), [(0.45 * lb, 0.50, 0.36), (0.45 * lb, 0.36, 0.10)], scale_end=0.95)
+_hfoot_pad_L = sphere(0.140 * lb, segs=10) | scale(1.15, 1.25, 0.60) | move(0.45 * lb, 0.34, 0.075)
+_htoe_c_L = sweep(oval(0.058 * lb, 0.054 * lb, 0, 8, 0.2), [(0.45 * lb, 0.34, 0.060), (0.45 * lb, 0.12, 0.054)], scale_end=0.80)
+_htoe_i_L = sweep(oval(0.052 * lb, 0.050 * lb, 0, 8, 0.2), [(0.39 * lb, 0.34, 0.058), (0.33 * lb, 0.16, 0.052)], scale_end=0.80)
+_htoe_o_L = sweep(oval(0.052 * lb, 0.050 * lb, 0, 8, 0.2), [(0.51 * lb, 0.34, 0.058), (0.57 * lb, 0.16, 0.052)], scale_end=0.80)
+_hind_L = _hip_haunch_L | add(_thigh_L) | add(_knee_L) | add(_calf_L) | add(_instep_L) | add(_hfoot_pad_L) | add(_htoe_c_L) | add(_htoe_i_L) | add(_htoe_o_L)
+
+_lip_y = 0.96
+_pal_len = 0.50 * hs * sn
+_pal_front = _sn_tip + 0.06
+_palate_cut = box(0.48 * hs, _pal_len, 0.24 * hs) | move(0, -(_pal_front - _pal_len * 0.5), _lip_y - 0.12 * hs)
+_eye_y = -1.66
+_eye_z = 1.22
+_eye_cut_L = sphere(0.054 * hs, segs=10) | scale(1.25, 1.15, 0.95) | move(0.245 * hs, _eye_y, _eye_z)
+_naris_cut_L = sphere(0.032 * hs, segs=8) | scale(1.9, 1.35, 0.95) | move(0.112 * hs, -(_sn_tip - 0.14 * hs * sn), 1.06)
+
+_fused_body = (
+  _spine
+  | add(_frill_shield)
+  | add(_jugal_L | mirror(x))
+  | add(_brow_ridge_L | mirror(x))
+  | add(_front_L | mirror(x))
+  | add(_hind_L | mirror(x))
+  | remesh(voxel_size=0.046)
+  | decimate(ratio=0.38)
+)
+
+body__skin__hull = (
+  _fused_body
+  | cut(_palate_cut)
+  | cut(_eye_cut_L | mirror(x))
+  | cut(_naris_cut_L | mirror(x))
+  | smooth(48)
+  | mat("skin", color=(0.34, 0.32, 0.44), roughness=0.74)
+)
+
+head__eye__eye_L = sphere(0.044 * hs, segs=12) | scale(0.84, 1.06, 0.94) | move(0.214 * hs, _eye_y, _eye_z) | smooth(45) | mat("eye", color=(0.92, 0.72, 0.20), roughness=0.16)
+head__eye__eye_R = sphere(0.044 * hs, segs=12) | scale(0.84, 1.06, 0.94) | move(-0.214 * hs, _eye_y, _eye_z) | smooth(45) | mat("eye", color=(0.92, 0.72, 0.20), roughness=0.16)
+
+# 5. Epoccipital scalloped bone spikes anchored snugly inside outer frill rim
+_spike = cone(0.036 * hs * fs, 0.004, 0.095 * hs * fs, segs=8)
+_frill_rim_pts = [
+  (-0.50 * hs * fs, -1.24, 1.32),
+  (-0.46 * hs * fs, -1.16, 1.54),
+  (-0.32 * hs * fs, -1.07, 1.72),
+  (-0.15 * hs * fs, -1.02, 1.80),
+  (0.00, -1.00, 1.83),
+  (0.15 * hs * fs, -1.02, 1.80),
+  (0.32 * hs * fs, -1.07, 1.72),
+  (0.46 * hs * fs, -1.16, 1.54),
+  (0.50 * hs * fs, -1.24, 1.32)
+]
+_frill_rim_bar = tube(_frill_rim_pts, r=0.022 * hs)
+head__bone__frill = _frill_rim_bar | add(_spike | rot(-36, 0, 0), at=_frill_rim_pts) | smooth(30) | mat("bone", color=(0.86, 0.80, 0.66), roughness=0.48)
+
+# 6. Three single-shell horns (paired curved brow horns + curved nasal horn)
+head__bone__brow_horn_L = (
+  sweep(oval(0.072 * hs * fs, 0.068 * hs * fs, 0, 12, 0.15),
+    bezier([(0.20 * hs, -1.60, 1.38), (0.28 * hs, -1.86, 1.56), (0.34 * hs, -2.14 * sn, 1.78)], segs=12),
+    scale_end=0.08)
+  | smooth(42)
+  | mat("bone", color=(0.90, 0.85, 0.72), roughness=0.38)
+)
+head__bone__brow_horn_R = (
+  sweep(oval(0.072 * hs * fs, 0.068 * hs * fs, 0, 12, 0.15),
+    bezier([(-0.20 * hs, -1.60, 1.38), (-0.28 * hs, -1.86, 1.56), (-0.34 * hs, -2.14 * sn, 1.78)], segs=12),
+    scale_end=0.08)
+  | smooth(42)
+  | mat("bone", color=(0.90, 0.85, 0.72), roughness=0.38)
+)
+head__bone__nasal_horn = (
+  sweep(oval(0.056 * hs * fs, 0.066 * hs * fs, 0, 10, 0.15),
+    [(0, -(_sn_tip - 0.16 * hs * sn), 1.14), (0, -(_sn_tip - 0.04 * hs * sn), 1.34 * fs)],
+    scale_end=0.10)
+  | smooth(42)
+  | mat("bone", color=(0.86, 0.80, 0.66), roughness=0.42)
+)
+
+# 7. Hooked ceratopsian parrot beak & mandible
+head__bone__beak = (
+  cone(0.095 * hs, 0.018 * hs, 0.24 * hs, segs=10)
+  | rot(108, 0, 0)
+  | move(0, -(_sn_tip + 0.01), 0.99)
+  | smooth(35)
+  | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.48)
+)
+
+_jaw_z0 = 1.54
+_jaw_y0 = 0.94
+_jaw_z1 = _sn_tip - 0.02 * hs * sn
+_jaw_y1 = 0.88
+_mand_raw = loft([
+  (_jaw_z0, oval(0.165 * hs, 0.092 * jd * hs, _jaw_y0, 12, 0.24)),
+  (_jaw_z0 + 0.24 * hs * sn, oval(0.150 * hs, 0.086 * jd * hs, _jaw_y0 - 0.02, 12, 0.26)),
+  (_jaw_z1, oval(0.072 * hs, 0.056 * jd * hs, _jaw_y1, 10, 0.22))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+_jaw_trough = loft([
+  (_jaw_z0 + 0.10 * hs, oval(0.098 * hs, 0.048 * jd * hs, _jaw_y0 + 0.024, 10, 0.2)),
+  (_jaw_z1 - 0.06 * hs * sn, oval(0.044 * hs, 0.036 * jd * hs, _jaw_y1 + 0.024, 10, 0.2))
+]) | rot(90, 0, 0)
+jaw__skin__mandible = _mand_raw | cut(_jaw_trough) | smooth(44) | mat("skin", color=(0.46, 0.44, 0.52), roughness=0.76)
+
+jaw__mouth__tongue = loft([
+  (_jaw_z0 + 0.12 * hs, oval(0.075 * hs, 0.028 * hs, _jaw_y0 - 0.008, 8, 0.1)),
+  (_jaw_z1 - 0.08 * hs * sn, oval(0.030 * hs, 0.014 * hs, _jaw_y1 + 0.018, 8, 0.1))
+]) | rot(90, 0, 0) | subsurf(levels=1) | smooth(40) | mat("mouth", color=(0.72, 0.28, 0.32), roughness=0.28)
+
+head__mouth__palate = loft([
+  (_jaw_z0 + 0.10 * hs, oval(0.115 * hs, 0.024 * hs, _lip_y + 0.018, 8, 0.2)),
+  (_jaw_z1 - 0.08 * hs * sn, oval(0.052 * hs, 0.016 * hs, _lip_y + 0.018, 8, 0.2))
+]) | rot(90, 0, 0) | smooth(40) | mat("mouth", color=(0.56, 0.20, 0.22), roughness=0.35)
+
+# 8. Broad ceratopsian blunt hoof-claws split by limb (zero floor-spanning bar)
+_claw = cone(0.040 * ct, 0.014 * ct, 0.105 * ct, segs=8) | rot(85, 0, 0)
+_fbar_L = tube([(0.32 * lb, -0.94 * lb, 0.048), (0.44 * lb, -0.98 * lb, 0.050), (0.56 * lb, -0.94 * lb, 0.048)], r=0.024)
+body__bone__claws_front_L = _fbar_L | add(_claw, at=[(0.32 * lb, -1.00 * lb, 0.048), (0.44 * lb, -1.04 * lb, 0.050), (0.56 * lb, -1.00 * lb, 0.048)]) | smooth(28) | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.52)
+_fbar_R = tube([(-0.32 * lb, -0.94 * lb, 0.048), (-0.44 * lb, -0.98 * lb, 0.050), (-0.56 * lb, -0.94 * lb, 0.048)], r=0.024)
+body__bone__claws_front_R = _fbar_R | add(_claw, at=[(-0.32 * lb, -1.00 * lb, 0.048), (-0.44 * lb, -1.04 * lb, 0.050), (-0.56 * lb, -1.00 * lb, 0.048)]) | smooth(28) | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.52)
+
+_hbar_L = tube([(0.33 * lb, 0.19, 0.048), (0.45 * lb, 0.15, 0.050), (0.57 * lb, 0.19, 0.048)], r=0.024)
+body__bone__claws_hind_L = _hbar_L | add(_claw, at=[(0.33 * lb, 0.13, 0.048), (0.45 * lb, 0.09, 0.050), (0.57 * lb, 0.13, 0.048)]) | smooth(28) | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.52)
+_hbar_R = tube([(-0.33 * lb, 0.19, 0.048), (-0.45 * lb, 0.15, 0.050), (-0.57 * lb, 0.19, 0.048)], r=0.024)
+body__bone__claws_hind_R = _hbar_R | add(_claw, at=[(-0.33 * lb, 0.13, 0.048), (-0.45 * lb, 0.09, 0.050), (-0.57 * lb, 0.13, 0.048)]) | smooth(28) | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.52)

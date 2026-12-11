@@ -4,6 +4,7 @@ import {
   createSimplexDynamicBoulderGeometry,
   getTerrainHeight,
   getTerrainNormal,
+  getWalkableSurfaceHeight,
   ISLAND_RADIUS,
   WATER_LEVEL,
 } from './terrain';
@@ -488,7 +489,9 @@ export function stepRigidBody(
     body.wallCrashCooldown = Math.max(0, body.wallCrashCooldown - dt);
   }
 
-  const groundY = getTerrainHeight(body.x, body.z);
+  const groundY = isBoulder
+    ? getTerrainHeight(body.x, body.z)
+    : getWalkableSurfaceHeight(body.x, body.z);
   getTerrainNormal(body.x, body.z, _norm);
   const slopeCos = clamp(_norm.y, 0.2, 1.0);
   body.slopeAngleDeg = (Math.acos(slopeCos) * 180) / Math.PI;
@@ -688,8 +691,10 @@ export function stepRigidBody(
     }
   }
 
-  // 7. Terrain Heightfield Floor Contact & Bounce
-  const newGroundY = getTerrainHeight(body.x, body.z);
+  // 7. Terrain Heightfield & Bridge Deck Floor Contact & Bounce
+  const newGroundY = isBoulder
+    ? getTerrainHeight(body.x, body.z)
+    : getWalkableSurfaceHeight(body.x, body.z);
   const newFloor = isBoulder ? newGroundY + body.radius * 0.88 : newGroundY;
   if (body.y <= newFloor) {
     body.y = newFloor;
@@ -1101,6 +1106,11 @@ export class PhysicsWorld {
 
   constructor(scene: THREE.Scene, staticColliders: StaticCollider[]) {
     this.scene = scene;
+    this.staticColliders = staticColliders;
+    this.colliderGrid.sync(staticColliders);
+  }
+
+  public setStaticColliders(staticColliders: StaticCollider[]): void {
     this.staticColliders = staticColliders;
     this.colliderGrid.sync(staticColliders);
   }

@@ -5,11 +5,19 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
+  createDefaultPhysicsIkConfig,
   createDefaultSmartMaterial,
+  SKIN_CATALOG,
   SkinPalette,
   SmartMaterialConfig,
   SpeciesId,
 } from '../types';
+import {
+  createDinoIkState,
+  DinoIkState,
+  resetDinoIkState,
+  solveDinosaurIk,
+} from '../ikEngine';
 import {
   AnatomyTuningParams,
   DEFAULT_ANATOMY_TUNING,
@@ -18,9 +26,26 @@ import {
   DEFAULT_MATERIAL_TUNING,
   MaterialTuningParams,
 } from '../model/materialTuning';
-import { applyLiveMaterialTuningToRig } from '../model/proceduralTextures';
+import {
+  applyLiveMaterialTuningToRig,
+  getSoftBodyHeatmapMaterial,
+  getUvCheckerMaterial,
+} from '../model/proceduralTextures';
 import { DinosaurRig, ProceduralPartBinding } from '../model/modelTypes';
-import { applySkinToRig, createDinosaurRig } from '../model/rigAssembler';
+import {
+  applySkinToRig,
+  createDinosaurRig,
+  disposeSculptedPartCache,
+} from '../model/rigAssembler';
+import { setRuntimeScultaDinoOverride } from '../model/scultaDinoBuilder';
+import {
+  disposeScultaAccessoryThreeGroup,
+  type ScultaParsedPart,
+} from '../model/scultaGlbParser';
+import type {
+  ScultaAccessoryMountTransform,
+  ScultaAccessoryPivot,
+} from './scultaPresets';
 import {
   createStudioHdrEnvironment,
   STUDIO_LIGHTING_PRESETS,
@@ -52,8 +77,8 @@ import {
 } from '../inspector/referenceBridge';
 import { runSevenUniversalLawsAudit } from '../inspector/sevenLawsAudit';
 import {
+  DinoBridgeAPI,
   InspectorTarget,
-  KoiBridgeAPI,
   MeshRefinementAuditReport,
   OverlayConfig,
   QaSnapshotFrame,
@@ -64,7 +89,13 @@ import {
 } from '../inspector/types';
 
 export type StudioIsolationMode = 'assembly' | 'ghost_context' | 'solo_isolated';
-export type StudioShadingMode = 'pbr' | 'clay' | 'normals' | 'silhouette';
+export type StudioShadingMode =
+  | 'pbr'
+  | 'uv_checker'
+  | 'soft_regions'
+  | 'clay'
+  | 'normals'
+  | 'silhouette';
 export type StudioCameraPreset =
   | 'three_quarter'
   | 'front'
@@ -89,6 +120,7 @@ export interface StudioOverlaysState {
   pivots: boolean;
   bounds: boolean;
   grid: boolean;
+  skeleton: boolean;
 }
 
 export interface StudioPoseState {
@@ -243,6 +275,13 @@ export class StudioViewportController {
   private wireframeOverlayGroup: THREE.Group;
   private normalNeedlesGroup: THREE.Group;
   private boundsHelper: THREE.Box3Helper;
+  private scultaAccessoryGroup: THREE.Group | null = null;
+  private scultaAccessoryPivot: ScultaAccessoryPivot = 'headPivot';
+  private scultaAccessoryTransform: ScultaAccessoryMountTransform = {
+    pos: [0, 0, 0],
+    rotDeg: [0, 0, 0],
+    scale: 1,
+  };
 
   // 3D Spline Control Handles & Realtime Reference Bridge
   private splineGizmoGroup: THREE.Group;
@@ -312,6 +351,7 @@ export class StudioViewportController {
     pivots: false,
     bounds: false,
     grid: true,
+    skeleton: false,
   };
   private pose: StudioPoseState = {
     jawOpen: 0.14,
@@ -333,6 +373,16 @@ export class StudioViewportController {
   private animElapsedSec = 0;
   private animEvalPose: DinoBonePose = { ...ZERO_BONE_POSE };
   private lastAnimUiEmit = 0;
+  private studioIkState: DinoIkState | null = null;
+  private studioIkConfig = {
+    ...createDefaultPhysicsIkConfig(),
+    lookAtEnabled: false,
+    wuxiaCombatEnabled: false,
+  };
+  private lastStudioDt = 1 / 60;
+  private studioFlatHeight = () => 0;
+  private studioFlatNormal = (_x: number, _z: number, out: THREE.Vector3) =>
+    out.set(0, 1, 0);
 
   // Smooth damped camera & solo-centering transitions
   private camAnimActive = false;
@@ -694,6 +744,7 @@ export class StudioViewportController {
   private createPivotGizmo(): THREE.Group {
     const g = new THREE.Group();
     g.visible = this.overlays.pivots;
+    g.userData.isStudioOverlay = true;
     const sphere = new THREE.Mesh(this.pivotSphereGeo, this.pivotSphereMat);
     sphere.renderOrder = 20;
     const lx = new THREE.Line(this.pivotAxisGeos.x, this.pivotAxisMats.x);
@@ -707,11 +758,15 @@ export class StudioViewportController {
   }
 
   private clearRig(): void {
+    if (this.scultaAccessoryGroup && this.scultaAccessoryGroup.parent) {
+      this.scultaAccessoryGroup.parent.remove(this.scultaAccessoryGroup);
+    }
     if (this.rig) {
       this.rigHolder.remove(this.rig.root);
       this.rig.dispose();
       this.rig = null;
     }
+    this.studioIkState = null;
     if (this.customInstance) {
       this.rigHolder.remove(this.customInstance.group);
       this.customInstance.dispose();
@@ -803,6 +858,7 @@ export class StudioViewportController {
       );
       rig.contactShadow.visible = false;
       this.rig = rig;
+      this.studioIkState = createDinoIkState(rig);
       this.rigHolder.add(rig.root);
 
       if (
@@ -870,6 +926,7 @@ export class StudioViewportController {
 
     this.applyExplodeImmediate(this.explodeCurrent);
     this.applyMaterialsAndVisibility();
+    this.attachScultaAccessoryToActiveRig();
     this.rebuildDiagnosticOverlays();
     this.rebuildSplineGizmos();
     this.updateSoloCenteringTarget();
@@ -929,6 +986,13 @@ export class StudioViewportController {
               mesh.material = this.normalMat;
             } else if (this.shadingMode === 'silhouette') {
               mesh.material = this.silhouetteMat;
+            } else if (this.shadingMode === 'uv_checker') {
+              mesh.material = getUvCheckerMaterial();
+            } else if (this.shadingMode === 'soft_regions') {
+              mesh.material =
+                channel === 'skin'
+                  ? getSoftBodyHeatmapMaterial()
+                  : this.clayMat;
             }
             const shouldShadow =
               !this.isSoftwareGl &&
@@ -940,6 +1004,10 @@ export class StudioViewportController {
             mesh.receiveShadow = shouldShadow;
           }
         }
+      }
+
+      for (const sg of this.rig.skeletonGroups) {
+        sg.visible = this.overlays.skeleton;
       }
 
       for (const rec of this.pivotRecords) {
@@ -1043,7 +1111,16 @@ export class StudioViewportController {
         }
         const mat =
           hasSelection && isSelected ? this.wireSelectedMat : this.wireMat;
-        const wireMesh = new THREE.Mesh(mesh.geometry, mat);
+        let wireMesh: THREE.Mesh;
+        if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+          const sk = mesh as THREE.SkinnedMesh;
+          const sw = new THREE.SkinnedMesh(mesh.geometry, mat);
+          sw.bind(sk.skeleton, sk.bindMatrix);
+          sw.frustumCulled = false;
+          wireMesh = sw;
+        } else {
+          wireMesh = new THREE.Mesh(mesh.geometry, mat);
+        }
         wireMesh.matrixAutoUpdate = false;
         wireMesh.userData.sourceMesh = mesh;
         wireMesh.matrix.copy(mesh.matrixWorld);
@@ -1195,6 +1272,7 @@ export class StudioViewportController {
       if (this.rig.armL) this.rig.armL.rotation.x = flex * 0.35;
       if (this.rig.armR) this.rig.armR.rotation.x = -flex * 0.35;
     }
+    this.rig.syncSkeletonAndSoftBody?.(0.016, 0, 0.5);
   }
 
   private applyExplodeImmediate(amount: number): void {
@@ -1233,6 +1311,7 @@ export class StudioViewportController {
           this.animConfig.playing ? (this.animConfig.clip?.muscleSpring ?? 0.35) : 0,
           weight,
         );
+        this.rig.syncSkeletonAndSoftBody?.(0.016, this.animElapsedSec, 0.85);
       } else if (this.animConfig.clip) {
         evaluateClipWithMotionTiming(
           this.animConfig.clip,
@@ -1246,9 +1325,18 @@ export class StudioViewportController {
           this.animConfig.playing ? this.animConfig.clip.muscleSpring : 0,
           weight,
         );
+        this.rig.syncSkeletonAndSoftBody?.(0.016, this.animElapsedSec, 0.85);
       }
     } else {
       const duration = this.getActiveAnimDuration();
+      const isStudioGroundedIk =
+        (this.animConfig.gameAnimId === 'walk' ||
+          this.animConfig.gameAnimId === 'sprint' ||
+          this.animConfig.gameAnimId === 'idle') &&
+        (this.species === 'trex' ||
+          this.species === 'raptor' ||
+          this.species === 'triceratops' ||
+          this.species === 'spinosaurus');
       const params = buildGameAnimParams(
         this.animConfig.gameAnimId,
         this.species,
@@ -1258,7 +1346,34 @@ export class StudioViewportController {
           : this.animConfig.normalizedTime * duration,
         this.animConfig.playing ? this.animConfig.gameMuscleSim : 0,
       );
+      if (isStudioGroundedIk) {
+        params.ikLocomotionWeight = this.studioIkConfig.footIkWeight;
+      }
       animateDinosaurRig(this.rig, params);
+      if (isStudioGroundedIk && this.studioIkState) {
+        solveDinosaurIk(this.rig, this.studioIkState, {
+          dt: this.animConfig.playing
+            ? this.lastStudioDt * this.animConfig.speed
+            : 0.016,
+          heading: 0,
+          scale: this.rig.root.scale.x || 1,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          animSpeedRatio: params.speedRatio,
+          grounded: true,
+          submergedRatio: 0,
+          airborneAnim: false,
+          tailWhipActive: false,
+          lookTarget: null,
+          combatTarget: null,
+          combatReachStrength: 0,
+          sampleGroundHeight: this.studioFlatHeight,
+          sampleGroundNormal: this.studioFlatNormal,
+          config: this.studioIkConfig,
+        });
+        this.studioIkState.footContacts.length = 0;
+      }
     }
   }
 
@@ -1465,6 +1580,67 @@ export class StudioViewportController {
     );
   }
 
+  private attachScultaAccessoryToActiveRig(): void {
+    if (!this.scultaAccessoryGroup) return;
+    if (this.scultaAccessoryGroup.parent) {
+      this.scultaAccessoryGroup.parent.remove(this.scultaAccessoryGroup);
+    }
+    if (!this.rig || !this.activeTarget.isDinoSpecies) return;
+    const targetPivot =
+      this.scultaAccessoryPivot === 'headPivot'
+        ? this.rig.headPivot
+        : this.scultaAccessoryPivot === 'tailTipPivot'
+          ? this.rig.tailTipPivot
+          : this.rig.bodyPivot;
+
+    const { pos, rotDeg, scale } = this.scultaAccessoryTransform;
+    this.scultaAccessoryGroup.position.set(pos[0], pos[1], pos[2]);
+    this.scultaAccessoryGroup.rotation.set(
+      THREE.MathUtils.degToRad(rotDeg[0]),
+      THREE.MathUtils.degToRad(rotDeg[1]),
+      THREE.MathUtils.degToRad(rotDeg[2]),
+    );
+    this.scultaAccessoryGroup.scale.setScalar(scale);
+    targetPivot.add(this.scultaAccessoryGroup);
+  }
+
+  public setScultaDinoOverride(parts: ScultaParsedPart[] | null): void {
+    setRuntimeScultaDinoOverride(this.species, parts);
+    disposeSculptedPartCache();
+    this.rebuildRig(false);
+  }
+
+  public setScultaAccessory(
+    group: THREE.Group | null,
+    pivot: ScultaAccessoryPivot,
+    transform: ScultaAccessoryMountTransform,
+  ): void {
+    if (this.scultaAccessoryGroup && this.scultaAccessoryGroup !== group) {
+      if (this.scultaAccessoryGroup.parent) {
+        this.scultaAccessoryGroup.parent.remove(this.scultaAccessoryGroup);
+      }
+      disposeScultaAccessoryThreeGroup(this.scultaAccessoryGroup);
+    }
+    this.scultaAccessoryGroup = group;
+    this.scultaAccessoryPivot = pivot;
+    this.scultaAccessoryTransform = {
+      pos: [...transform.pos] as [number, number, number],
+      rotDeg: [...transform.rotDeg] as [number, number, number],
+      scale: transform.scale,
+    };
+    this.attachScultaAccessoryToActiveRig();
+  }
+
+  public clearScultaAccessory(): void {
+    if (this.scultaAccessoryGroup) {
+      if (this.scultaAccessoryGroup.parent) {
+        this.scultaAccessoryGroup.parent.remove(this.scultaAccessoryGroup);
+      }
+      disposeScultaAccessoryThreeGroup(this.scultaAccessoryGroup);
+      this.scultaAccessoryGroup = null;
+    }
+  }
+
   public setLightingState(next: StudioLightingState): void {
     const presetChanged = next.presetId !== this.lighting.presetId;
     this.lighting = { ...next };
@@ -1513,6 +1689,12 @@ export class StudioViewportController {
   public setOverlays(overlays: StudioOverlaysState): void {
     this.overlays = { ...overlays };
     this.gridGroup.visible = overlays.grid;
+    this.boundsHelper.visible = overlays.bounds;
+    if (this.rig) {
+      for (const sg of this.rig.skeletonGroups) {
+        sg.visible = overlays.skeleton;
+      }
+    }
     this.applyMaterialsAndVisibility();
     this.rebuildDiagnosticOverlays();
   }
@@ -1555,6 +1737,7 @@ export class StudioViewportController {
     seekNormalizedTime?: number,
   ): void {
     const wasActive = this.animConfig.active;
+    const prevGameAnimId = this.animConfig.gameAnimId;
     const prevTime = this.animConfig.normalizedTime;
     this.animConfig = {
       ...next,
@@ -1565,6 +1748,10 @@ export class StudioViewportController {
             ? prevTime
             : Math.max(0, Math.min(1, next.normalizedTime)),
     };
+
+    if (next.gameAnimId !== prevGameAnimId && this.studioIkState) {
+      resetDinoIkState(this.studioIkState);
+    }
 
     if (seekNormalizedTime !== undefined) {
       this.animElapsedSec = this.animConfig.normalizedTime * this.getActiveAnimDuration();
@@ -1719,6 +1906,10 @@ export class StudioViewportController {
     this.activeVariant = validVar;
     if (target.isDinoSpecies && target.speciesId) {
       this.species = target.speciesId;
+      const matchedSkin = SKIN_CATALOG.find((s) => s.id === validVar);
+      if (matchedSkin) {
+        this.skin = matchedSkin;
+      }
     }
 
     if (targetChanged || variantChanged) {
@@ -2046,7 +2237,7 @@ export class StudioViewportController {
 
   private registerGlobalBridge(): void {
     if (typeof window === 'undefined') return;
-    const bridgeApi: KoiBridgeAPI = {
+    const bridgeApi: DinoBridgeAPI = {
       setOverlay: (config) => this.setOverlayConfig(config),
       getOverlayConfig: () => this.getOverlayConfig(),
       getControlPoints: () => this.getControlPoints(),
@@ -2072,7 +2263,11 @@ export class StudioViewportController {
         if (opts.wireframe !== undefined) nextOverlays.wireframe = opts.wireframe;
         if (opts.normals !== undefined) nextOverlays.normals = opts.normals;
         if (opts.grid !== undefined) nextOverlays.grid = opts.grid;
+        if (opts.skeleton !== undefined) nextOverlays.skeleton = opts.skeleton;
         this.setOverlays(nextOverlays);
+        if (opts.shadingMode) {
+          this.setShadingMode(opts.shadingMode as StudioShadingMode);
+        }
         if (opts.rotate !== undefined) {
           this.setPose({ ...this.pose, turntable: opts.rotate });
         }
@@ -2088,7 +2283,6 @@ export class StudioViewportController {
         ),
     };
 
-    window.__koi_bridge = bridgeApi;
     window.__dino_bridge = bridgeApi;
 
     const inspectorCtx = {
@@ -2104,7 +2298,6 @@ export class StudioViewportController {
       takeSnapshot: (id?: string, name?: string) =>
         this.captureViewportSnapshot(id, name),
     };
-    window.__koi_inspector = inspectorCtx;
     window.__dino_inspector = inspectorCtx;
   }
 
@@ -2297,6 +2490,7 @@ export class StudioViewportController {
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
     this.lastFrameTime = now;
+    this.lastStudioDt = dt;
 
     if (!this.contextLost) {
       const damp = 1 - Math.exp(-dt * 9.5);
@@ -2340,6 +2534,11 @@ export class StudioViewportController {
         // Botanical / Lithic harmonic wind, water cascade & firelight physics
         this.customInstance.update(now * 0.001, dt);
         rigMoved = true;
+      }
+
+      // Ambient breathing & soft-body micro-life when idle
+      if (!this.animConfig.active && this.rig) {
+        this.rig.syncSkeletonAndSoftBody?.(dt, now * 0.001, 0.55);
       }
 
       // Smooth damped exploded view
@@ -2431,6 +2630,7 @@ export class StudioViewportController {
     window.removeEventListener('resize', this.handleResize);
     this.resizeObserver?.disconnect();
 
+    this.clearScultaAccessory();
     this.clearRig();
     this.clearSplineGizmos();
     this.splineGizmoSphereGeo.dispose();

@@ -1058,6 +1058,7 @@ export function bakeGameAnimToClip(
   const keyframes: DinoKeyframe[] = [];
 
   rig.biomech.lastTime = 0;
+  rig.biomech.gaitPhase = 0;
   rig.biomech.neckLag = 0;
   rig.biomech.neckVel = 0;
   rig.biomech.tailLag = 0;

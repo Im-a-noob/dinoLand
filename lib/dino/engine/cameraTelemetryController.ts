@@ -39,10 +39,12 @@ import {
   TargetInfo,
   TextureScale,
   ToastNotice,
+  WorldTimePhase,
 } from '../types';
 import {
   buildPrehistoricWorld,
   FoliageContactActor,
+  getActiveIslandLayout,
   getBiomeAt,
   getTerrainHeight,
   ISLAND_RADIUS,
@@ -255,8 +257,18 @@ export function unlockAllMarvelSkins(this: DinoSimEngine): void {
 
 export function startHatchAndPlay(this: DinoSimEngine): void {
     this.audio.unlock();
+    const layout = getActiveIslandLayout();
     this.mode = 'hatching';
     this.hatchTimer = 0;
+    this.hatchTaps = 0;
+    this.hatchBounce = 0;
+    this.mudBathTimer = 0;
+    this.sharpenBuffTimer = 0;
+    this.isSleeping = false;
+    this.sniffTimer = 0;
+    this.sniffTargetPos = null;
+    this.flowerSpeedTimer = 0;
+    this.collectedWildEggs = (this.world.wildEggs ?? []).filter((e) => e.collected).length;
     this.growth = 0;
     this.growthMilestonesAwarded = 0;
     this.lastStageId = 'hatchling';
@@ -278,8 +290,8 @@ export function startHatchAndPlay(this: DinoSimEngine): void {
     this.isFlying = false;
     this.targetFlightAltitude = 7.5;
     this.targetSwimDepth = 0;
-    this.px = NEST_SPAWN_POS.x;
-    this.pz = NEST_SPAWN_POS.z;
+    this.px = layout.nestPos.x;
+    this.pz = layout.nestPos.z;
     this.py = getTerrainHeight(this.px, this.pz);
     this.playerBody.x = this.px;
     this.playerBody.y = this.py;
@@ -348,13 +360,14 @@ export function respawnAtNest(this: DinoSimEngine): void {
   }
 
 export function returnToMenu(this: DinoSimEngine): void {
+    const layout = getActiveIslandLayout();
     this.mode = 'menu';
     this.clearSkillAim();
     this.clearAutoChase();
     this.playerRig.root.visible = true;
     this.introEgg.visible = false;
-    this.px = NEST_SPAWN_POS.x;
-    this.pz = NEST_SPAWN_POS.z;
+    this.px = layout.nestPos.x;
+    this.pz = layout.nestPos.z;
     this.py = getTerrainHeight(this.px, this.pz);
     this.hurtFlash = 0;
     this.syncPlayerStatsForGrowth(false);
@@ -790,7 +803,7 @@ export function buildPerfSnapshot(this: DinoSimEngine): PerfMetricsSnapshot {
 
 export function buildMinimapBlips(this: DinoSimEngine): MinimapBlip[] {
     const blips: MinimapBlip[] = [];
-    const maxR = 64;
+    const maxR = 110;
 
     // Lagoon water landmark
     const ldx = LAGOON_CENTER.x - this.px;
@@ -839,6 +852,12 @@ export function buildMinimapBlips(this: DinoSimEngine): MinimapBlip[] {
       }
     }
 
+    // Co-op Friends
+    const friendBlips = this.coop.getMinimapBlips(this.px, this.pz, maxR);
+    for (let i = 0; i < friendBlips.length; i++) {
+      blips.push(friendBlips[i]);
+    }
+
     // Dinosaurs
     for (let i = 0; i < this.aiDinos.length; i++) {
       const d = this.aiDinos[i];
@@ -871,6 +890,34 @@ export function pushHudSnapshot(this: DinoSimEngine): void {
       this.shrines.find(
         (s) => s.cooldown <= 0 && Math.hypot(s.x - this.px, s.z - this.pz) < 6.0,
       ) ?? null;
+    const nearbyExoticFood =
+      this.world.exoticFoodNodes?.find(
+        (fn) => fn.available && Math.hypot(fn.x - this.px, fn.z - this.pz) < 4.6,
+      ) ?? null;
+    const canMudBath =
+      this.world.landmarks?.mudpools.some(
+        (mp) => Math.hypot(mp.x - this.px, mp.z - this.pz) < mp.radius + 2.4,
+      ) ?? false;
+    const canSharpenClaws =
+      this.world.landmarks?.sharpenRocks.some(
+        (sr) => Math.hypot(sr.x - this.px, sr.z - this.pz) < 5.0,
+      ) ?? false;
+    const canShakeTree =
+      this.world.bananaTreeNodes?.some(
+        (tree) => tree.hasFruit && Math.hypot(tree.x - this.px, tree.z - this.pz) < 4.4,
+      ) ?? false;
+    const canCollectWildEgg =
+      this.world.wildEggs?.some(
+        (egg) => !egg.collected && Math.hypot(egg.x - this.px, egg.z - this.pz) < 4.2,
+      ) ?? false;
+    const timePhase: WorldTimePhase =
+      this.timeOfDay >= 0.2 && this.timeOfDay < 0.32
+        ? 'dawn'
+        : this.timeOfDay >= 0.32 && this.timeOfDay < 0.68
+          ? 'day'
+          : this.timeOfDay >= 0.68 && this.timeOfDay < 0.82
+            ? 'dusk'
+            : 'night';
     const packCount = this.aiDinos.filter(
       (d) => d.isPackMate && d.state !== 'dying',
     ).length;
@@ -989,6 +1036,33 @@ export function pushHudSnapshot(this: DinoSimEngine): void {
         tone: 'speed',
       });
     }
+    if (this.mudBathTimer > 0) {
+      buffs.push({
+        id: 'mud_camo',
+        label: 'Mud Camouflage',
+        remaining: Number(this.mudBathTimer.toFixed(1)),
+        duration: 25,
+        tone: 'shield',
+      });
+    }
+    if (this.sharpenBuffTimer > 0) {
+      buffs.push({
+        id: 'razor_claws',
+        label: 'Razor Claws (+25%)',
+        remaining: Number(this.sharpenBuffTimer.toFixed(1)),
+        duration: 30,
+        tone: 'fury',
+      });
+    }
+    if (this.flowerSpeedTimer > 0) {
+      buffs.push({
+        id: 'flower_breeze',
+        label: 'Flower Breeze (+30%)',
+        remaining: Number(this.flowerSpeedTimer.toFixed(1)),
+        duration: 10,
+        tone: 'speed',
+      });
+    }
 
     const maxPack = this.getMaxPackSize();
     const snapshot: HudSnapshot = {
@@ -1024,6 +1098,26 @@ export function pushHudSnapshot(this: DinoSimEngine): void {
         this.dna >= 20,
       canActivateShrine: nearbyShrine !== null,
       nearbyShrineLabel: nearbyShrine?.label ?? null,
+      hatchTaps: this.hatchTaps,
+      hatchTapsRequired: this.hatchTapsRequired,
+      canMudBath,
+      canSharpenClaws,
+      canEatExoticFruit: nearbyExoticFood !== null,
+      nearbyExoticFruitLabel: nearbyExoticFood?.label ?? null,
+      mudBathTimer: Number(this.mudBathTimer.toFixed(1)),
+      sharpenBuffTimer: Number(this.sharpenBuffTimer.toFixed(1)),
+      peacefulMode: this.peacefulMode,
+      isSleeping: this.isSleeping,
+      sniffActive: this.sniffTimer > 0,
+      sniffTargetLabel: this.sniffTargetPos?.label ?? null,
+      collectedWildEggs: this.collectedWildEggs,
+      totalWildEggs: this.world.wildEggs?.length ?? 5,
+      flowerSpeedTimer: Number(this.flowerSpeedTimer.toFixed(1)),
+      canShakeTree,
+      canCollectWildEgg,
+      timeOfDay: Number(this.timeOfDay.toFixed(3)),
+      timePhase,
+      weather: this.weather,
       cameraMode: this.cameraMode,
       desktopControlScheme: this.desktopControlScheme,
       activeUltimateId: this.getEffectiveUltimateId(),
@@ -1111,6 +1205,7 @@ export function pushHudSnapshot(this: DinoSimEngine): void {
         qinggongVaultCount: this.qinggongVaultCount,
       },
       dof: this.core.getDepthOfFieldConfig(),
+      coop: this.coop.getHudSnapshot(),
     };
 
     this.callbacks.onHudUpdate(snapshot);
@@ -1138,6 +1233,7 @@ export function dispose(this: DinoSimEngine): void {
       delete window.__DINO_PERF__;
     }
 
+    this.coop.dispose();
     this.gizmoRenderer.dispose(this.core.scene);
     this.physicsWorld.dispose();
     this.cursorReticle.dispose();

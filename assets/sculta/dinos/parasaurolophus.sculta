@@ -1,0 +1,131 @@
+# Parasaurolophus — Quaternius-Calibrated Sculpted Sculta-Pipe Model (World Meters)
+# Reference: Quaternius Parasaurolophus.obj (W~0.76m, H~2.20m, L~4.50m)
+
+hs = 1.0
+sn = 1.0
+jd = 1.0
+mb = 1.0
+lb = 1.0
+tl = 1.0
+fs = 1.0
+ct = 1.0
+
+def sqc(t, sq) = cos(t) * (1 + sq * sin(t) * sin(t))
+def sqs(t, sq) = sin(t) * (1 + sq * cos(t) * cos(t))
+def oval(rx, ry, cy=0, n=12, sq=0.20) = [(sqc(i * 2 * pi / n, sq) * rx, cy + sqs(i * 2 * pi / n, sq) * ry) for i in range(n)]
+def egg(rx, ry_top, ry_bot, cy=0, n=14) = [(sqc(i * 2 * pi / n, 0.18) * rx, cy + sqs(i * 2 * pi / n, 0.20) * ((ry_top + ry_bot) * 0.5) + abs(sqs(i * 2 * pi / n, 0.20)) * ((ry_top - ry_bot) * 0.5)) for i in range(n)]
+
+_sn_tip = 1.56 + 0.64 * hs * sn
+_tail_tip = -2.25 * tl
+
+# 1. Athletic hadrosaur spine: high upturned counterbalancing tail (y~2.12), deep kangaroo belly, graceful upright S-neck, broad duckbill head
+_spine = loft([
+  (_tail_tip, oval(0.044, 0.048, 2.12, 10, 0.12)),
+  (-1.68 * tl, oval(0.092 * mb, 0.115 * mb, 1.72, 12, 0.16)),
+  (-0.98 * tl, oval(0.170 * mb, 0.215 * mb, 1.38, 12, 0.20)),
+  (-0.32, egg(0.285 * mb, 0.305 * mb, 0.360 * mb, 1.18, 14)),
+  (0.24, egg(0.320 * mb, 0.310 * mb, 0.370 * mb, 1.08, 14)),
+  (0.76, oval(0.245 * mb, 0.265 * mb, 1.18, 12, 0.22)),
+  (1.06, oval(0.175 * hs, 0.190 * hs, 1.54, 12, 0.20)),
+  (1.30, oval(0.160 * hs, 0.165 * hs, 1.84, 12, 0.22)),
+  (1.56, egg(0.168 * hs, 0.165 * hs, 0.155 * hs, 1.92, 12)),
+  (1.88 + 0.22 * (sn - 1), oval(0.132 * hs, 0.120 * hs, 1.86, 12, 0.26)),
+  (_sn_tip, oval(0.095 * hs, 0.072 * hs, 1.82, 10, 0.28))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+
+# 2. Iconic backward-swept hollow tubular cranial crest
+_cranial_crest = sweep(
+  oval(0.068 * hs, 0.105 * hs * fs, 0, 10, 0.22),
+  bezier([
+    (0, -1.62, 1.98),
+    (0, -1.32, 2.08 + 0.18 * (fs - 1)),
+    (0, -0.96 - 0.20 * (fs - 1), 2.18 + 0.28 * (fs - 1))
+  ], segs=12),
+  scale_end=0.66
+)
+
+_brow_L = sphere(0.075 * hs, segs=10) | scale(0.85, 1.45, 0.85) | move(0.135 * hs, -1.52, 2.04)
+
+# 3. Muscular Z-bent hadrosaur hind legs (+X ~ 0.28m)
+_hip_haunch_L = sphere(0.21 * lb, segs=10) | scale(0.84, 1.28, 1.20) | move(0.22 * lb, 0.14, 1.14)
+_thigh_L = sweep(oval(0.155 * lb, 0.195 * lb, 0, 12, 0.20), [(0.22 * lb, 0.14, 1.14), (0.28 * lb, -0.14, 0.72)], scale_end=0.70)
+_knee_L = sphere(0.120 * lb, segs=10) | scale(0.92, 1.10, 1.05) | move(0.28 * lb, -0.12, 0.72)
+_calf_L = sweep(oval(0.115 * lb, 0.135 * lb, 0, 10, 0.18), [(0.28 * lb, -0.12, 0.72), (0.28 * lb, 0.18, 0.36)], scale_end=0.66)
+_instep_L = sweep(oval(0.082 * lb, 0.092 * lb, 0, 10, 0.18), [(0.28 * lb, 0.16, 0.38), (0.28 * lb, -0.08, 0.10)], scale_end=0.92)
+_hfoot_pad_L = sphere(0.105 * lb, segs=10) | scale(1.12, 1.32, 0.58) | move(0.28 * lb, -0.10, 0.064)
+_htoe_c_L = sweep(oval(0.048 * lb, 0.046 * lb, 0, 8, 0.2), [(0.28 * lb, -0.10, 0.052), (0.28 * lb, -0.34 * lb, 0.048)], scale_end=0.82)
+_htoe_i_L = sweep(oval(0.044 * lb, 0.044 * lb, 0, 8, 0.2), [(0.24 * lb, -0.10, 0.050), (0.18 * lb, -0.28 * lb, 0.046)], scale_end=0.82)
+_htoe_o_L = sweep(oval(0.044 * lb, 0.044 * lb, 0, 8, 0.2), [(0.32 * lb, -0.10, 0.050), (0.38 * lb, -0.28 * lb, 0.046)], scale_end=0.82)
+_hind_L = _hip_haunch_L | add(_thigh_L) | add(_knee_L) | add(_calf_L) | add(_instep_L) | add(_hfoot_pad_L) | add(_htoe_c_L) | add(_htoe_i_L) | add(_htoe_o_L)
+
+# 4. Graceful hadrosaur forelimbs tucked forward
+_shoulder_L = sphere(0.115 * lb, segs=10) | scale(0.84, 1.18, 1.12) | move(0.22 * lb, -0.70, 1.06)
+_upper_arm_L = sweep(oval(0.068 * lb, 0.075 * lb, 0, 10, 0.18), [(0.22 * lb, -0.70, 1.06), (0.26 * lb, -0.58, 0.76)], scale_end=0.82)
+_forearm_L = sweep(oval(0.056 * lb, 0.060 * lb, 0, 10, 0.18), [(0.26 * lb, -0.58, 0.76), (0.24 * lb, -0.84, 0.56)], scale_end=0.80)
+_hand_L = sphere(0.062 * lb, segs=8) | scale(0.88, 1.35, 0.78) | move(0.24 * lb, -0.90, 0.52)
+_arm_L = _shoulder_L | add(_upper_arm_L) | add(_forearm_L) | add(_hand_L)
+
+_lip_y = 1.77
+_pal_len = 0.56 * hs * sn
+_pal_front = _sn_tip + 0.06
+_palate_cut = box(0.42 * hs, _pal_len, 0.18 * hs) | move(0, -(_pal_front - _pal_len * 0.5), _lip_y - 0.09 * hs)
+_eye_y = -1.60
+_eye_z = 1.94
+_eye_cut_L = sphere(0.044 * hs, segs=10) | scale(1.25, 1.15, 0.95) | move(0.162 * hs, _eye_y, _eye_z)
+_naris_cut_L = sphere(0.024 * hs, segs=8) | scale(1.9, 1.35, 0.95) | move(0.088 * hs, -(_sn_tip - 0.10 * hs * sn), 1.86)
+
+_fused_body = (
+  _spine
+  | add(_cranial_crest)
+  | add(_brow_L | mirror(x))
+  | add(_hind_L | mirror(x))
+  | add(_arm_L | mirror(x))
+  | remesh(voxel_size=0.038)
+  | decimate(ratio=0.36)
+)
+
+body__skin__hull = (
+  _fused_body
+  | cut(_palate_cut)
+  | cut(_eye_cut_L | mirror(x))
+  | cut(_naris_cut_L | mirror(x))
+  | smooth(48)
+  | mat("skin", color=(0.24, 0.54, 0.34), roughness=0.68)
+)
+
+head__eye__eye_L = sphere(0.035 * hs, segs=10) | scale(0.84, 1.06, 0.94) | move(0.136 * hs, _eye_y, _eye_z) | smooth(45) | mat("eye", color=(0.94, 0.72, 0.18), roughness=0.14)
+head__eye__eye_R = sphere(0.035 * hs, segs=10) | scale(0.84, 1.06, 0.94) | move(-0.136 * hs, _eye_y, _eye_z) | smooth(45) | mat("eye", color=(0.94, 0.72, 0.18), roughness=0.14)
+
+# Crisp duckbill lower mandible
+_jaw_z0 = 1.54
+_jaw_y0 = 1.74
+_jaw_z1 = _sn_tip - 0.02 * hs * sn
+_jaw_y1 = 1.70
+_mand_raw = loft([
+  (_jaw_z0, oval(0.125 * hs, 0.068 * jd * hs, _jaw_y0, 12, 0.22)),
+  (_jaw_z0 + 0.26 * hs * sn, oval(0.110 * hs, 0.060 * jd * hs, _jaw_y0 - 0.015, 12, 0.24)),
+  (_jaw_z1, oval(0.072 * hs, 0.044 * jd * hs, _jaw_y1, 10, 0.24))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+_jaw_trough = loft([
+  (_jaw_z0 + 0.10 * hs, oval(0.075 * hs, 0.036 * jd * hs, _jaw_y0 + 0.018, 8, 0.2)),
+  (_jaw_z1 - 0.06 * hs * sn, oval(0.045 * hs, 0.028 * jd * hs, _jaw_y1 + 0.018, 8, 0.2))
+]) | rot(90, 0, 0)
+jaw__skin__mandible = _mand_raw | cut(_jaw_trough) | smooth(44) | mat("skin", color=(0.68, 0.72, 0.44), roughness=0.72)
+
+# Connected broad hadrosaur hoof-claws
+_claw = cone(0.032 * ct, 0.010 * ct, 0.088 * ct, segs=8) | rot(86, 0, 0)
+_bar_L = tube([(0.18 * lb, -0.24 * lb, 0.046), (0.28 * lb, -0.30 * lb, 0.048), (0.38 * lb, -0.24 * lb, 0.046)], r=0.020)
+body__bone__claws_L = _bar_L | add(_claw, at=[(0.18 * lb, -0.28 * lb, 0.046), (0.28 * lb, -0.34 * lb, 0.048), (0.38 * lb, -0.28 * lb, 0.046)]) | smooth(28) | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.50)
+
+_bar_R = tube([(-0.18 * lb, -0.24 * lb, 0.046), (-0.28 * lb, -0.30 * lb, 0.048), (-0.38 * lb, -0.24 * lb, 0.046)], r=0.020)
+body__bone__claws_R = _bar_R | add(_claw, at=[(-0.18 * lb, -0.28 * lb, 0.046), (-0.28 * lb, -0.34 * lb, 0.048), (-0.38 * lb, -0.28 * lb, 0.046)]) | smooth(28) | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.50)
+
+head__mouth__palate = loft([
+  (_jaw_z0 + 0.08 * hs, oval(0.095 * hs, 0.020 * hs, _lip_y + 0.016, 8, 0.2)),
+  (_jaw_z1 - 0.06 * hs * sn, oval(0.056 * hs, 0.014 * hs, _lip_y + 0.016, 8, 0.2))
+]) | rot(90, 0, 0) | smooth(40) | mat("mouth", color=(0.56, 0.20, 0.22), roughness=0.35)
+
+jaw__mouth__tongue = loft([
+  (_jaw_z0 + 0.10 * hs, oval(0.064 * hs, 0.022 * hs, _jaw_y0 - 0.008, 8, 0.1)),
+  (_jaw_z1 - 0.08 * hs * sn, oval(0.032 * hs, 0.012 * hs, _jaw_y1 + 0.016, 8, 0.1))
+]) | rot(90, 0, 0) | subsurf(levels=1) | smooth(40) | mat("mouth", color=(0.72, 0.28, 0.32), roughness=0.28)

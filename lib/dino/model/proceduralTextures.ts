@@ -226,6 +226,13 @@ export interface DinoSkinLiveUniforms {
   uDinoRimColor: { value: THREE.Color };
   uDinoSssColor: { value: THREE.Color };
   uDinoRoughBias: { value: number };
+  // Regional soft-body deformation uniforms (updated per-rig in onBeforeRender)
+  uSoftBreath: { value: number };
+  uSoftBellyJiggle: { value: number };
+  uSoftMuscleL: { value: number };
+  uSoftMuscleR: { value: number };
+  uSoftInertialLag: { value: THREE.Vector2 };
+  uSoftTime: { value: number };
 }
 
 export interface DinoMembraneLiveUniforms {
@@ -261,6 +268,12 @@ function applyDinoCinematicSkinShader(
       value: new THREE.Color(isConstruct ? '#5EA8D6' : sssHex),
     },
     uDinoRoughBias: { value: 0.0 },
+    uSoftBreath: { value: 0.0 },
+    uSoftBellyJiggle: { value: 0.0 },
+    uSoftMuscleL: { value: 0.0 },
+    uSoftMuscleR: { value: 0.0 },
+    uSoftInertialLag: { value: new THREE.Vector2(0, 0) },
+    uSoftTime: { value: 0.0 },
   };
 
   material.userData.dinoSkinUniforms = uniforms;
@@ -271,7 +284,7 @@ function applyDinoCinematicSkinShader(
   material.userData.baseSheen = material.sheen;
   material.userData.baseIridescence = material.iridescence;
 
-  material.customProgramCacheKey = () => 'sculpted_dino_cinematic_pbr_v2';
+  material.customProgramCacheKey = () => 'sculpted_dino_storybook_pbr_v5';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uDinoRimStrength = uniforms.uDinoRimStrength;
     shader.uniforms.uDinoSssStrength = uniforms.uDinoSssStrength;
@@ -279,21 +292,69 @@ function applyDinoCinematicSkinShader(
     shader.uniforms.uDinoRimColor = uniforms.uDinoRimColor;
     shader.uniforms.uDinoSssColor = uniforms.uDinoSssColor;
     shader.uniforms.uDinoRoughBias = uniforms.uDinoRoughBias;
+    shader.uniforms.uSoftBreath = uniforms.uSoftBreath;
+    shader.uniforms.uSoftBellyJiggle = uniforms.uSoftBellyJiggle;
+    shader.uniforms.uSoftMuscleL = uniforms.uSoftMuscleL;
+    shader.uniforms.uSoftMuscleR = uniforms.uSoftMuscleR;
+    shader.uniforms.uSoftInertialLag = uniforms.uSoftInertialLag;
+    shader.uniforms.uSoftTime = uniforms.uSoftTime;
 
     shader.vertexShader =
-      `uniform vec3 uDinoKeyLightDir;\nvarying vec3 vDinoKeyDirView;\n` +
+      `attribute vec4 aSoftRegion;\nattribute float aCavityAo;\nuniform vec3 uDinoKeyLightDir;\nuniform float uSoftBreath;\nuniform float uSoftBellyJiggle;\nuniform float uSoftMuscleL;\nuniform float uSoftMuscleR;\nuniform vec2 uSoftInertialLag;\nuniform float uSoftTime;\nvarying vec3 vDinoKeyDirView;\nvarying float vCavityAo;\n` +
       shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <beginnormal_vertex>',
+      `
+      #include <beginnormal_vertex>
+      {
+        float sideSelN = position.x >= 0.0 ? uSoftMuscleL : uSoftMuscleR;
+        float musclePulse = aSoftRegion.z * sideSelN * 0.24 + aSoftRegion.y * uSoftBreath * 0.16;
+        float ribGrad = cos( position.z * 5.0 ) * ( aSoftRegion.y + aSoftRegion.x * 0.6 ) * 0.12;
+        objectNormal.z += musclePulse * sign( objectNormal.z + 0.001 ) + ribGrad;
+        objectNormal.y += ( aSoftRegion.x * uSoftBellyJiggle * 0.16 ) - musclePulse * 0.2;
+        objectNormal = normalize( objectNormal );
+      }
+      `,
+    );
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
       `
       #include <begin_vertex>
+      vCavityAo = clamp( aCavityAo, 0.25, 1.15 );
       vDinoKeyDirView = normalize( ( viewMatrix * vec4( uDinoKeyLightDir, 0.0 ) ).xyz );
+      {
+        vec3 sNorm = normalize( objectNormal );
+        // 1. Ventral belly & flank soft-body spring bounce (volume-preserving)
+        float bellyW = aSoftRegion.x;
+        transformed.y += bellyW * uSoftBellyJiggle * 0.085;
+        transformed += sNorm * ( bellyW * -uSoftBellyJiggle * 0.048 );
+        // 2. Throat/dewlap & ribcage breathing expansion
+        float breathW = aSoftRegion.y;
+        transformed += sNorm * ( breathW * uSoftBreath * 0.055 );
+        // 3. Left/Right caudofemoral thigh & deltoid muscle flex on stride push-off
+        float sideSel = position.x >= 0.0 ? uSoftMuscleL : uSoftMuscleR;
+        float muscleW = aSoftRegion.z;
+        transformed += sNorm * ( muscleW * sideSel * 0.068 );
+        // 4. Secondary soft-tissue harmonic ripple & inertial lag (jowls, dewlap, tail underside)
+        float lagW = aSoftRegion.w;
+        float microRipple = sin( uSoftTime * 4.5 + position.z * 3.2 ) * 0.008;
+        transformed.x += lagW * ( uSoftInertialLag.x * 0.065 + microRipple * 0.35 );
+        transformed.y += lagW * ( uSoftInertialLag.y * 0.055 + microRipple * 0.45 );
+      }
       `,
     );
 
     shader.fragmentShader =
-      `uniform float uDinoRimStrength;\nuniform float uDinoSssStrength;\nuniform vec3 uDinoRimColor;\nuniform vec3 uDinoSssColor;\nuniform float uDinoRoughBias;\nvarying vec3 vDinoKeyDirView;\n` +
+      `uniform float uDinoRimStrength;\nuniform float uDinoSssStrength;\nuniform vec3 uDinoRimColor;\nuniform vec3 uDinoSssColor;\nuniform float uDinoRoughBias;\nvarying vec3 vDinoKeyDirView;\nvarying float vCavityAo;\n` +
       shader.fragmentShader;
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `
+      #include <color_fragment>
+      diffuseColor.rgb *= mix( 0.78, 1.06, clamp( vCavityAo, 0.0, 1.0 ) );
+      `,
+    );
 
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <roughnessmap_fragment>',
@@ -315,18 +376,18 @@ function applyDinoCinematicSkinShader(
 
         // Silhouette rim light biased toward sky & key light hemisphere
         if ( uDinoRimStrength > 0.005 ) {
-          float dFresnel = pow( 1.0 - dNdotV, 2.75 );
-          float dUpBias = clamp( dNorm.y * 0.42 + 0.64, 0.22, 1.0 );
+          float dFresnel = pow( 1.0 - dNdotV, 2.5 );
+          float dUpBias = clamp( dNorm.y * 0.42 + 0.66, 0.25, 1.0 );
           float dBackMask = clamp( -dNdotL * 0.35 + 0.72, 0.35, 1.0 );
-          vec3 dRimTint = mix( diffuseColor.rgb * 1.3 + vec3( 0.09, 0.08, 0.06 ), uDinoRimColor, 0.52 );
-          outgoingLight += dRimTint * dFresnel * dUpBias * dBackMask * uDinoRimStrength * 0.42;
+          vec3 dRimTint = mix( diffuseColor.rgb * 1.32 + vec3( 0.1, 0.09, 0.07 ), uDinoRimColor, 0.54 );
+          outgoingLight += dRimTint * dFresnel * dUpBias * dBackMask * uDinoRimStrength * 0.48;
         }
 
         // Warm organic wrap Subsurface Scattering around the terminator
         if ( uDinoSssStrength > 0.005 ) {
           float dWrapBand = smoothstep( -0.35, 0.42, dNdotL ) * smoothstep( 0.85, 0.05, dNdotL );
           float dGraze = smoothstep( 0.12, 0.85, 1.0 - dNdotV );
-          float dSss = ( dWrapBand * 0.68 + dGraze * 0.32 ) * 0.14 * uDinoSssStrength;
+          float dSss = ( dWrapBand * 0.68 + dGraze * 0.32 ) * 0.18 * uDinoSssStrength;
           outgoingLight += diffuseColor.rgb * uDinoSssColor * dSss;
         }
       }
@@ -444,14 +505,12 @@ let activeTextureScale: TextureScale = 0.5;
 function resolveSkinTexSize(): number {
   const tierMax =
     activeTextureTier === 'ultra'
-      ? 512
+      ? 256
       : activeTextureTier === 'balanced'
         ? 256
         : 128;
-  const scaled = Math.round(512 * activeTextureScale);
+  const scaled = Math.round(256 * Math.min(1, activeTextureScale * 1.25));
   const clamped = Math.max(64, Math.min(tierMax, scaled));
-  // Snap cleanly to power of two (64, 128, 256, 512)
-  if (clamped >= 384) return 512;
   if (clamped >= 192) return 256;
   if (clamped >= 96) return 128;
   return 64;
@@ -625,20 +684,41 @@ function buildDataTextureFromRgba(
   return tex;
 }
 
+function samplePolkaSpotDist(u: number, v: number, grid: number): number {
+  const gx = u * grid;
+  const gy = v * grid;
+  const ix = Math.floor(gx);
+  const iy = Math.floor(gy);
+  let best = 999.0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const cx = (ix + dx + grid) % grid;
+      const cy = (iy + dy + grid) % grid;
+      const jx = 0.25 + hash2D(cx, cy, 41.2) * 0.5;
+      const jy = 0.25 + hash2D(cx, cy, 97.5) * 0.5;
+      const ddx = gx - (ix + dx + jx);
+      const ddy = gy - (iy + dy + jy);
+      const d = Math.hypot(ddx, ddy);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
 function bakeSkinSyncFallback(
   skin: SkinPalette,
   size: number,
   biomeId: string,
   stage: string,
-  dirtW: number,
-  mossW: number,
-  eroW: number,
+  _dirtW: number,
+  _mossW: number,
+  _eroW: number,
   baseRough: number,
   inWater: boolean,
-  cDirt: RGB,
-  cMoss: RGB,
-  cMossHi: RGB,
-  cWear: RGB,
+  _cDirt: RGB,
+  _cMoss: RGB,
+  _cMossHi: RGB,
+  _cWear: RGB,
 ): {
   albedo: Uint8ClampedArray;
   normal: Uint8ClampedArray;
@@ -652,162 +732,95 @@ function bakeSkinSyncFallback(
   const cSec = hexToRgb(skin.secondary);
   const cAcc = hexToRgb(skin.accent);
   const cBelly = hexToRgb(skin.belly);
-  const cDark = hexToRgb(skin.dark ?? '#1E1A18');
-  const cHi = hexToRgb(skin.highlight ?? '#FFF4DF');
   const isHero = skin.packId === 'marvel_heroes';
   const isConstruct = biomeId === 'obsidian_construct';
-  const weatherScale = isHero ? 0.22 : stage === 'blockout' ? 0 : 1.0;
 
   for (let py = 0; py < size; py++) {
     const v = py / size;
     for (let px = 0; px < size; px++) {
       const u = px / size;
-      const bellyDist = 1 - Math.abs(u * 2 - 1);
-      const dorsalMask = smoothstep(0.32, 0.0, bellyDist);
-      const bellyMask = smoothstep(0.68, 0.92, bellyDist);
-      const flankMask = 1 - Math.max(dorsalMask, bellyMask);
+      const dorsalDist = Math.abs(u - 0.5) * 2;
+      const bellyMask = smoothstep(0.56, 0.18, dorsalDist);
+      const dorsalMask = smoothstep(0.66, 0.95, dorsalDist);
 
-      const vLarge = sampleVoronoi(u, v, SCALE_GRID_LARGE);
-      const vFine = sampleVoronoi(u, v, SCALE_GRID_FINE);
-      const scaleDomeL = Math.min(1, Math.pow(vLarge.edge * 2.4, 0.56));
-      const scaleDomeF = Math.min(1, Math.pow(vFine.edge * 2.5, 0.62));
-      const cellVar = (hash2D(vLarge.cellId, 5, 3.1) - 0.5) * 0.14;
+      const warpN = fbm2D(u * 3.5, v * 3.5, 13.4, 2);
+      const bellyBand = Math.sin(v * Math.PI * 22) * 0.5 + 0.5;
 
-      const scutePhase = (v * 34 + Math.sin(u * Math.PI * 2) * 0.25) % 1;
-      const scuteCrease =
-        smoothstep(0.0, 0.14, scutePhase) * smoothstep(1.0, 0.86, scutePhase);
-      const scuteSlope = 0.45 + 0.55 * scutePhase;
+      let r = lerp(cPrim.r, cSec.r, dorsalMask * 0.24 + (warpN - 0.5) * 0.12);
+      let g = lerp(cPrim.g, cSec.g, dorsalMask * 0.24 + (warpN - 0.5) * 0.12);
+      let b = lerp(cPrim.b, cSec.b, dorsalMask * 0.24 + (warpN - 0.5) * 0.12);
 
-      const foldNoise = fbm2D(u * 6.0, v * 10.0, 17.4, 3);
-      const microNoise = fbm2D(u * 14.0, v * 14.0, 83.2, 2);
+      let patternMask = 0;
+      let accentMask = 0;
+      if (stage !== 'blockout') {
+        const pat = skin.pattern;
+        if (pat === 'stripes') {
+          const band = Math.sin((v * 7.5 + (warpN - 0.5) * 0.45) * Math.PI * 2);
+          patternMask = smoothstep(0.22, 0.56, band) * (1 - bellyMask * 0.9);
+          accentMask = smoothstep(0.72, 0.94, band) * dorsalMask;
+        } else if (pat === 'spots') {
+          const spotDist = samplePolkaSpotDist(u, v, 7);
+          patternMask = smoothstep(0.28, 0.16, spotDist) * (1 - bellyMask * 0.88);
+          accentMask = smoothstep(0.14, 0.06, spotDist) * (1 - bellyMask * 0.88);
+        } else if (pat === 'ridge') {
+          const flankStripe =
+            smoothstep(0.52, 0.72, dorsalDist) *
+            (1 - smoothstep(0.78, 0.94, dorsalDist));
+          patternMask = flankStripe * 0.85;
+          accentMask = smoothstep(0.74, 0.94, dorsalDist);
+        } else if (pat === 'web_grid') {
+          const wx = Math.abs(((u * 14 + (warpN - 0.5) * 0.06) % 1) - 0.5);
+          const wy = Math.abs(((v * 14 + (warpN - 0.5) * 0.06) % 1) - 0.5);
+          const web = smoothstep(0.06, 0.015, Math.min(wx, wy));
+          patternMask = web * 0.88;
+          accentMask = smoothstep(0.86, 0.98, dorsalDist) * 0.65;
+        } else if (pat === 'arc_armor') {
+          const pxTile = Math.abs(((u * 6) % 1) - 0.5);
+          const pyTile = Math.abs(((v * 8) % 1) - 0.5);
+          const seam = smoothstep(0.045, 0.012, Math.min(pxTile, pyTile));
+          patternMask = seam * 0.82 + smoothstep(0.45, 0.7, dorsalDist) * 0.35;
+          accentMask = smoothstep(0.85, 0.97, dorsalDist) * 0.8;
+        } else if (pat === 'symbiote_veins' || pat === 'gamma_surge') {
+          const veinField = Math.abs(fbm2D(u * 9, v * 9, 77.7, 2) - 0.5);
+          const vein = smoothstep(0.065, 0.015, veinField);
+          patternMask = vein * 0.65;
+          accentMask = vein * (0.45 + dorsalMask * 0.55);
+        } else if (pat === 'vibranium_weave' || pat === 'star_shield') {
+          const diag =
+            Math.sin((u + v) * Math.PI * 20) * Math.sin((u - v) * Math.PI * 20);
+          patternMask = smoothstep(0.2, 0.75, diag) * 0.55;
+          accentMask = smoothstep(0.8, 0.95, dorsalDist) * 0.7;
+        } else {
+          patternMask = smoothstep(0.46, 0.72, warpN) * (1 - bellyMask * 0.8);
+          accentMask = dorsalMask * 0.45;
+        }
 
-      let hVal =
-        dorsalMask * (scaleDomeL * 0.82 + scaleDomeF * 0.18) +
-        flankMask * (scaleDomeL * 0.46 + scaleDomeF * 0.44 + foldNoise * 0.1) +
-        bellyMask * (scuteCrease * scuteSlope * 0.78 + scaleDomeF * 0.22);
-
-      let r = cPrim.r;
-      let g = cPrim.g;
-      let b = cPrim.b;
-
-      if (stage === 'blockout') {
+        r = lerp(r, cSec.r, patternMask * 0.86);
+        g = lerp(g, cSec.g, patternMask * 0.86);
+        b = lerp(b, cSec.b, patternMask * 0.86);
+        r = lerp(r, cAcc.r, accentMask * 0.88);
+        g = lerp(g, cAcc.g, accentMask * 0.88);
+        b = lerp(b, cAcc.b, accentMask * 0.88);
+      } else {
         r = 165;
         g = 152;
         b = 140;
-      } else {
-        r = lerp(r, cSec.r * 0.86 + cPrim.r * 0.14, dorsalMask * 0.45);
-        g = lerp(g, cSec.g * 0.86 + cPrim.g * 0.14, dorsalMask * 0.45);
-        b = lerp(b, cSec.b * 0.86 + cPrim.b * 0.14, dorsalMask * 0.45);
+      }
 
-        const pat = skin.pattern;
-        if (pat === 'stripes') {
-          const warp = (foldNoise - 0.5) * 0.18;
-          const band = Math.sin(
-            (v * 9.5 + warp * 5.0 + bellyDist * 0.9) * Math.PI * 2,
-          );
-          const stripeMask = smoothstep(0.28, 0.68, band) * (1 - bellyMask * 0.9);
-          r = lerp(r, cSec.r, stripeMask * 0.85);
-          g = lerp(g, cSec.g, stripeMask * 0.85);
-          b = lerp(b, cSec.b, stripeMask * 0.85);
-          const dorsalAccent = dorsalMask * smoothstep(0.4, 0.85, -band);
-          r = lerp(r, cAcc.r, dorsalAccent * 0.45);
-          g = lerp(g, cAcc.g, dorsalAccent * 0.45);
-          b = lerp(b, cAcc.b, dorsalAccent * 0.45);
-        } else if (pat === 'spots') {
-          const spotN = fbm2D(u * 9.0, v * 11.0, 29.7, 2);
-          const ring = smoothstep(0.56, 0.72, spotN) * (1 - bellyMask * 0.85);
-          const core = smoothstep(0.7, 0.84, spotN) * (1 - bellyMask * 0.85);
-          r = lerp(r, cSec.r, ring * 0.82);
-          g = lerp(g, cSec.g, ring * 0.82);
-          b = lerp(b, cSec.b, ring * 0.82);
-          r = lerp(r, cAcc.r, core * 0.55);
-          g = lerp(g, cAcc.g, core * 0.55);
-          b = lerp(b, cAcc.b, core * 0.55);
-        } else if (pat === 'ridge') {
-          const spineStripe = smoothstep(0.18, 0.02, bellyDist);
-          const flankBand = smoothstep(0.36, 0.16, bellyDist) * (1 - spineStripe);
-          r = lerp(r, cAcc.r, spineStripe * 0.9);
-          g = lerp(g, cAcc.g, spineStripe * 0.9);
-          b = lerp(b, cAcc.b, spineStripe * 0.9);
-          r = lerp(r, cSec.r, flankBand * 0.75);
-          g = lerp(g, cSec.g, flankBand * 0.75);
-          b = lerp(b, cSec.b, flankBand * 0.75);
-        } else if (pat === 'mottled') {
-          const patch = smoothstep(0.48, 0.72, foldNoise) * (1 - bellyMask * 0.75);
-          r = lerp(r, cSec.r, patch * 0.72);
-          g = lerp(g, cSec.g, patch * 0.72);
-          b = lerp(b, cSec.b, patch * 0.72);
-        }
+      const bellyTone = 0.96 + bellyBand * 0.06;
+      r = lerp(r, clamp255(cBelly.r * bellyTone), bellyMask * 0.94);
+      g = lerp(g, clamp255(cBelly.g * bellyTone), bellyMask * 0.94);
+      b = lerp(b, clamp255(cBelly.b * bellyTone), bellyMask * 0.94);
 
-        if (bellyMask > 0.01 && !isHero) {
-          const scuteTone = 0.88 + scuteCrease * 0.15;
-          r = lerp(r, cBelly.r * scuteTone, bellyMask * 0.92);
-          g = lerp(g, cBelly.g * scuteTone, bellyMask * 0.92);
-          b = lerp(b, cBelly.b * scuteTone, bellyMask * 0.92);
-        } else if (bellyMask > 0.01 && isHero) {
-          r = lerp(r, cBelly.r, bellyMask * 0.55);
-          g = lerp(g, cBelly.g, bellyMask * 0.55);
-          b = lerp(b, cBelly.b, bellyMask * 0.55);
-        }
+      const softShade = 0.97 + dorsalMask * 0.05 + (warpN - 0.5) * 0.04;
+      r *= softShade;
+      g *= softShade;
+      b *= softShade;
 
-        if (isConstruct && !isHero) {
-          r = lerp(r, 44, 0.58);
-          g = lerp(g, 56, 0.58);
-          b = lerp(b, 70, 0.58);
-        }
-
-        const creaseOcc = isHero
-          ? 0.88 + hVal * 0.18
-          : 0.68 + hVal * 0.38 + cellVar * 0.45;
-        r *= creaseOcc;
-        g *= creaseOcc;
-        b *= creaseOcc;
-
-        const ridgeLift = dorsalMask * smoothstep(0.62, 0.94, scaleDomeL) * 0.2;
-        if (ridgeLift > 0.005) {
-          r = lerp(r, cHi.r, ridgeLift);
-          g = lerp(g, cHi.g, ridgeLift);
-          b = lerp(b, cHi.b, ridgeLift);
-        }
-
-        if (weatherScale > 0.01) {
-          if (dirtW > 0.02) {
-            const dirtMask =
-              smoothstep(0.45, 0.95, bellyDist) *
-              smoothstep(0.32, 0.78, foldNoise) *
-              dirtW *
-              weatherScale;
-            r = lerp(r, cDirt.r, dirtMask * 0.58);
-            g = lerp(g, cDirt.g, dirtMask * 0.58);
-            b = lerp(b, cDirt.b, dirtMask * 0.58);
-          }
-          if (mossW > 0.02) {
-            const mossMask =
-              dorsalMask *
-              smoothstep(0.46, 0.82, foldNoise) *
-              mossW *
-              weatherScale;
-            const mc = microNoise > 0.55 ? cMossHi : cMoss;
-            r = lerp(r, mc.r, mossMask * 0.62);
-            g = lerp(g, mc.g, mossMask * 0.62);
-            b = lerp(b, mc.b, mossMask * 0.62);
-          }
-          if (eroW > 0.02) {
-            const wearMask =
-              dorsalMask *
-              smoothstep(0.72, 0.96, scaleDomeL) *
-              eroW *
-              weatherScale;
-            r = lerp(r, cWear.r, wearMask * 0.32);
-            g = lerp(g, cWear.g, wearMask * 0.32);
-            b = lerp(b, cWear.b, wearMask * 0.32);
-          }
-        }
-
-        const deepCrease = smoothstep(0.3, 0.04, hVal) * 0.4;
-        r = lerp(r, cDark.r, deepCrease);
-        g = lerp(g, cDark.g, deepCrease);
-        b = lerp(b, cDark.b, deepCrease);
+      if (inWater) {
+        r *= 0.92;
+        g *= 0.94;
+        b *= 0.96;
       }
 
       const idx4 = (py * size + px) * 4;
@@ -816,28 +829,29 @@ function bakeSkinSyncFallback(
       albedo[idx4 + 2] = clamp255(b);
       albedo[idx4 + 3] = 255;
 
-      let roughVal =
-        baseRough -
-        (hVal - 0.5) * 0.3 +
-        (1 - hVal) * 0.18 +
-        bellyMask * 0.06;
-      if (inWater) roughVal *= 0.48;
-      roughVal = clamp(roughVal, 0.12, 0.95);
-      const aoVal = clamp(0.46 + hVal * 0.54, 0.36, 1.0);
+      const hVal = clamp(
+        0.55 + (warpN - 0.5) * 0.18 + patternMask * 0.08 + bellyMask * bellyBand * 0.06,
+        0,
+        1,
+      );
+      heightBuf[py * size + px] = hVal;
 
-      // Packed ORM: R = Cavity AO, G = Roughness, B = Micro-Mask
+      const aoVal = clamp(0.84 + hVal * 0.16, 0.82, 1.0);
+      const roughVal = clamp(
+        baseRough * 0.85 - dorsalMask * 0.05 - (inWater ? 0.28 : 0),
+        inWater ? 0.16 : 0.36,
+        0.74,
+      );
       orm[idx4] = clamp255(aoVal * 255);
       orm[idx4 + 1] = clamp255(roughVal * 255);
-      orm[idx4 + 2] = clamp255(clamp(hVal, 0, 1) * 255);
+      orm[idx4 + 2] = clamp255((isConstruct ? 0.65 : isHero ? 0.35 : 0.06) * 255);
       orm[idx4 + 3] = 255;
-
-      heightBuf[py * size + px] = clamp(hVal, 0, 1);
     }
   }
 
-  // Sobel normal
+  // Soft storybook Sobel normal
   const normal = new Uint8ClampedArray(size * size * 4);
-  const strength = isHero ? 2.5 : 4.1;
+  const strength = isHero ? 0.65 : 0.85;
   for (let py = 0; py < size; py++) {
     const ym = (py - 1 + size) % size;
     const yp = (py + 1) % size;
@@ -1136,7 +1150,7 @@ export function getSculptedSkinMaterial(
   const isConstruct = biomeId === 'obsidian_construct';
   const baseRough =
     skin.roughnessOverride ??
-    (inWater ? 0.22 : resolved ? resolved.roughness * 0.86 : 0.6);
+    (inWater ? 0.22 : resolved ? resolved.roughness * 0.8 : 0.52);
 
   const starter = createStarterSkinTextures(
     cPrim,
@@ -1151,33 +1165,33 @@ export function getSculptedSkinMaterial(
     (isConstruct ? 0.58 : resolved ? resolved.metalness : 0.05);
   const clearcoat =
     skin.clearcoatOverride ??
-    (inWater ? 0.82 : isHero ? 0.44 : resolved ? resolved.clearcoat + 0.14 : 0.24);
+    (inWater ? 0.78 : isHero ? 0.44 : resolved ? resolved.clearcoat + 0.12 : 0.24);
   const baseIridescence = isHero ? 0.34 : inWater ? 0.42 : 0.16;
   const sheenTint = new THREE.Color(skin.highlight ?? skin.accent).lerp(
-    new THREE.Color('#E8DEC8'),
+    new THREE.Color('#FFF4DE'),
     0.45,
   );
 
   const material = new THREE.MeshPhysicalMaterial({
     map: starter.albedoMap,
     normalMap: starter.normalMap,
-    normalScale: new THREE.Vector2(isHero ? 0.78 : 1.12, isHero ? 0.78 : 1.12),
+    normalScale: new THREE.Vector2(isHero ? 0.32 : 0.38, isHero ? 0.32 : 0.38),
     roughnessMap: starter.ormMap,
     roughness: 1.0,
     aoMap: starter.ormMap,
-    aoMapIntensity: 0.65,
+    aoMapIntensity: 0.26,
     metalness,
     clearcoat: clamp(clearcoat, 0, 1),
-    clearcoatRoughness: inWater ? 0.11 : 0.28,
+    clearcoatRoughness: inWater ? 0.12 : 0.26,
     clearcoatNormalMap: starter.normalMap,
-    clearcoatNormalScale: new THREE.Vector2(0.32, 0.32),
-    sheen: isHero ? 0.22 : 0.36,
+    clearcoatNormalScale: new THREE.Vector2(0.14, 0.14),
+    sheen: isHero ? 0.26 : 0.44,
     sheenColor: sheenTint,
-    sheenRoughness: 0.68,
+    sheenRoughness: 0.62,
     iridescence: baseIridescence,
     iridescenceIOR: 1.38,
     iridescenceThicknessRange: [130, 420],
-    specularIntensity: 0.92,
+    specularIntensity: 0.9,
     envMapIntensity: 1.15,
   });
 
@@ -1283,18 +1297,17 @@ export function getSculptedBoneMaterial(
   };
 
   for (let py = 0; py < size; py++) {
-    const v = py / size; // 0 = porous keratin root, 1 = polished ivory/enamel tip
-    const rootGrad = smoothstep(0.0, 0.4, v);
-    const ringBand = Math.sin(v * 28) * 0.5 + 0.5;
+    const v = py / size; // 0 = warm keratin root, 1 = glossy creamy ivory tip
+    const rootGrad = smoothstep(0.0, 0.45, v);
+    const ringBand = Math.sin(v * 18) * 0.5 + 0.5;
     for (let px = 0; px < size; px++) {
       const u = px / size;
-      const flute = Math.sin(u * Math.PI * 2 * 14) * 0.5 + 0.5;
-      const grain = fbm2D(u * 11, v * 6, 19.2, 2);
-      const ridge = flute * 0.52 + ringBand * 0.26 + grain * 0.22;
+      const flute = Math.sin(u * Math.PI * 2 * 10) * 0.5 + 0.5;
+      const ridge = flute * 0.55 + ringBand * 0.45;
 
-      const r = lerp(rootDark.r, tipLight.r, rootGrad) * (0.85 + ridge * 0.24);
-      const g = lerp(rootDark.g, tipLight.g, rootGrad) * (0.85 + ridge * 0.24);
-      const b = lerp(rootDark.b, tipLight.b, rootGrad) * (0.85 + ridge * 0.24);
+      const r = lerp(rootDark.r, tipLight.r, rootGrad) * (0.93 + ridge * 0.12);
+      const g = lerp(rootDark.g, tipLight.g, rootGrad) * (0.93 + ridge * 0.12);
+      const b = lerp(rootDark.b, tipLight.b, rootGrad) * (0.93 + ridge * 0.12);
 
       const idx4 = (py * size + px) * 4;
       imgData[idx4] = clamp255(r);
@@ -1302,15 +1315,14 @@ export function getSculptedBoneMaterial(
       imgData[idx4 + 2] = clamp255(b);
       imgData[idx4 + 3] = 255;
 
-      // Matte porous root (0.76) -> glossy polished enamel/keratin tip (0.18)
-      const roughVal = clamp(lerp(0.76, 0.18, rootGrad) + (1 - ridge) * 0.12, 0.14, 0.88);
+      const roughVal = clamp(lerp(0.62, 0.2, rootGrad) + (1 - ridge) * 0.08, 0.18, 0.72);
       const rv = clamp255(roughVal * 255);
       rImgData[idx4] = rv;
       rImgData[idx4 + 1] = rv;
       rImgData[idx4 + 2] = rv;
       rImgData[idx4 + 3] = 255;
 
-      heightBuf[py * size + px] = clamp(ridge, 0, 1);
+      heightBuf[py * size + px] = clamp(0.4 + ridge * 0.35, 0, 1);
     }
   }
 
@@ -1332,7 +1344,7 @@ export function getSculptedBoneMaterial(
   const normalMap = buildSobelNormalTexture(
     heightBuf,
     size,
-    2.4,
+    0.9,
     clampedAniso,
     THREE.ClampToEdgeWrapping,
   );
@@ -1340,7 +1352,7 @@ export function getSculptedBoneMaterial(
   const mat = new THREE.MeshPhysicalMaterial({
     map,
     normalMap,
-    normalScale: new THREE.Vector2(0.65, 0.65),
+    normalScale: new THREE.Vector2(0.25, 0.25),
     roughnessMap,
     roughness: 1.0,
     metalness: 0.03,
@@ -1410,93 +1422,68 @@ export function getSculptedEyeMaterial(
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  // Deep vascular reptile sclera base
-  ctx.fillStyle = '#120C0A';
+  // Warm friendly creamy-white sclera (with subtle soft upper shading)
+  const scleraGrad = ctx.createLinearGradient(0, 0, 0, size);
+  scleraGrad.addColorStop(0, '#E8E3D8');
+  scleraGrad.addColorStop(0.28, '#FAF7F0');
+  scleraGrad.addColorStop(1, '#FFFDF9');
+  ctx.fillStyle = scleraGrad;
   ctx.fillRect(0, 0, size, size);
 
   const cx = size * 0.5;
   const cy = size * 0.5;
-  const irisR = size * 0.3;
+  const irisR = size * 0.36;
 
-  // Outer dark limbal ring shadow
+  // Soft outer iris ring
   ctx.beginPath();
-  ctx.arc(cx, cy, irisR * 1.07, 0, Math.PI * 2);
-  ctx.fillStyle = '#070505';
+  ctx.arc(cx, cy, irisR * 1.05, 0, Math.PI * 2);
+  ctx.fillStyle = `rgb(${clamp255(irisRgb.r * 0.45)},${clamp255(irisRgb.g * 0.42)},${clamp255(irisRgb.b * 0.38)})`;
   ctx.fill();
 
-  // Multi-stop luminous radial iris
-  const grad = ctx.createRadialGradient(cx, cy, irisR * 0.12, cx, cy, irisR);
+  // Luminous radial storybook iris
+  const grad = ctx.createRadialGradient(cx, cy, irisR * 0.14, cx, cy, irisR);
   grad.addColorStop(
     0,
-    `rgb(${clamp255(irisRgb.r * 1.38)},${clamp255(irisRgb.g * 1.32)},${clamp255(irisRgb.b * 1.12)})`,
+    `rgb(${clamp255(irisRgb.r * 1.42)},${clamp255(irisRgb.g * 1.38)},${clamp255(irisRgb.b * 1.18)})`,
+  );
+  grad.addColorStop(0.55, eyeHex);
+  grad.addColorStop(
+    0.9,
+    `rgb(${clamp255(irisRgb.r * 0.62)},${clamp255(irisRgb.g * 0.56)},${clamp255(irisRgb.b * 0.48)})`,
   );
   grad.addColorStop(
-    0.42,
-    `rgb(${clamp255(irisRgb.r * 1.12)},${clamp255(irisRgb.g * 1.04)},${clamp255(irisRgb.b * 0.92)})`,
+    1,
+    `rgb(${clamp255(irisRgb.r * 0.38)},${clamp255(irisRgb.g * 0.34)},${clamp255(irisRgb.b * 0.28)})`,
   );
-  grad.addColorStop(0.76, eyeHex);
-  grad.addColorStop(
-    0.93,
-    `rgb(${clamp255(irisRgb.r * 0.34)},${clamp255(irisRgb.g * 0.28)},${clamp255(irisRgb.b * 0.2)})`,
-  );
-  grad.addColorStop(1, '#080606');
 
   ctx.beginPath();
   ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
   ctx.fillStyle = grad;
   ctx.fill();
 
-  // Fine fibrous iris crypts & golden radial collarette threads
-  for (let i = 0; i < 64; i++) {
-    const a = (i / 64) * Math.PI * 2;
-    const jitter = hash2D(i, 7, 13.7);
-    ctx.strokeStyle =
-      i % 3 === 0
-        ? `rgba(${clamp255(irisRgb.r * 1.4)}, ${clamp255(irisRgb.g * 1.35)}, ${clamp255(irisRgb.b * 1.1)}, 0.34)`
-        : 'rgba(18, 8, 4, 0.38)';
-    ctx.lineWidth = i % 2 === 0 ? 1.5 : 0.9;
-    ctx.beginPath();
-    ctx.moveTo(
-      cx + Math.cos(a) * irisR * (0.24 + jitter * 0.08),
-      cy + Math.sin(a) * irisR * (0.24 + jitter * 0.08),
-    );
-    ctx.lineTo(
-      cx + Math.cos(a + (jitter - 0.5) * 0.06) * irisR * 0.94,
-      cy + Math.sin(a + (jitter - 0.5) * 0.06) * irisR * 0.94,
-    );
-    ctx.stroke();
-  }
-
-  // Glowing inner pupillary rim
-  ctx.strokeStyle = `rgba(${clamp255(irisRgb.r * 1.45)},${clamp255(irisRgb.g * 1.4)},${clamp255(irisRgb.b * 1.2)},0.65)`;
-  ctx.lineWidth = 2.0;
+  // Cute glossy round cartoon pupil
+  ctx.fillStyle = '#12101A';
   ctx.beginPath();
-  ctx.ellipse(cx, cy, irisR * 0.22, irisR * 0.81, 0, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Sharp vertical predator slit pupil
-  ctx.fillStyle = '#030204';
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, irisR * 0.18, irisR * 0.78, 0, 0, Math.PI * 2);
+  ctx.arc(cx, cy, irisR * 0.52, 0, Math.PI * 2);
   ctx.fill();
 
-  // Crisp upper corneal catchlight + subtle lower caustic bounce
-  ctx.fillStyle = 'rgba(255, 253, 245, 0.95)';
+  // Twin bright playful eye sparkles
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
   ctx.beginPath();
   ctx.ellipse(
-    cx - irisR * 0.28,
-    cy - irisR * 0.3,
-    irisR * 0.14,
-    irisR * 0.1,
+    cx - irisR * 0.3,
+    cy - irisR * 0.32,
+    irisR * 0.22,
+    irisR * 0.16,
     -0.45,
     0,
     Math.PI * 2,
   );
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(255, 240, 200, 0.38)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
   ctx.beginPath();
-  ctx.arc(cx + irisR * 0.26, cy + irisR * 0.34, irisR * 0.08, 0, Math.PI * 2);
+  ctx.arc(cx + irisR * 0.26, cy + irisR * 0.3, irisR * 0.1, 0, Math.PI * 2);
   ctx.fill();
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -1652,7 +1639,7 @@ export function getSculptedMembraneMaterial(
   const normalMap = buildSobelNormalTexture(
     heightBuf,
     size,
-    2.8,
+    1.1,
     4,
     THREE.ClampToEdgeWrapping,
   );
@@ -1665,7 +1652,7 @@ export function getSculptedMembraneMaterial(
   const mat = new THREE.MeshPhysicalMaterial({
     map,
     normalMap,
-    normalScale: new THREE.Vector2(0.82, 0.82),
+    normalScale: new THREE.Vector2(0.34, 0.34),
     roughnessMap,
     roughness: 1.0,
     metalness: 0.03,
@@ -1695,6 +1682,8 @@ let sharedMouthMat: THREE.MeshPhysicalMaterial | null = null;
 let sharedSilhouetteMat: THREE.MeshBasicMaterial | null = null;
 let sharedClayMat: THREE.MeshStandardMaterial | null = null;
 let sharedBioMechMat: THREE.MeshStandardMaterial | null = null;
+let sharedUvCheckerMat: THREE.MeshStandardMaterial | null = null;
+let sharedSoftHeatmapMat: THREE.ShaderMaterial | null = null;
 
 export function getSculptedMouthMaterial(
   inspectMode: ViewportInspectMode = 'final',
@@ -1774,6 +1763,126 @@ function getInspectBioMechMaterial(): THREE.MeshStandardMaterial {
 }
 
 /**
+ * Diagnostic UV Checker Material for Mesh Inspector:
+ * - 8x8 macro tiles + 32x32 micro grid
+ * - Magenta dorsal spine stripe at u ≈ 0 / 1, Cyan ventral belly stripe at u ≈ 0.5
+ * - Directional chevron arrows along +V to verify continuous head-to-tail UV flow
+ */
+export function getUvCheckerMaterial(): THREE.MeshStandardMaterial {
+  if (sharedUvCheckerMat) return sharedUvCheckerMat;
+
+  let tex: THREE.Texture;
+  if (typeof document === 'undefined') {
+    const data = new Uint8Array([220, 220, 220, 255]);
+    const dt = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+    dt.colorSpace = THREE.SRGBColorSpace;
+    dt.needsUpdate = true;
+    tex = dt;
+  } else {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    const cells = 8;
+    const cellPx = size / cells;
+    for (let cy = 0; cy < cells; cy++) {
+      for (let cx = 0; cx < cells; cx++) {
+        const even = (cx + cy) % 2 === 0;
+        ctx.fillStyle = even ? '#e2e8f0' : '#334155';
+        ctx.fillRect(cx * cellPx, cy * cellPx, cellPx, cellPx);
+
+        // Micro 2x2 sub-grid inside each tile
+        const sub = cellPx * 0.5;
+        ctx.fillStyle = even ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.1)';
+        ctx.fillRect(cx * cellPx, cy * cellPx, sub, sub);
+        ctx.fillRect(cx * cellPx + sub, cy * cellPx + sub, sub, sub);
+
+        // Tile coordinate + direction arrow
+        ctx.fillStyle = even ? '#0f172a' : '#f8fafc';
+        ctx.font = 'bold 14px monospace';
+        ctx.fillText(`${cx},${cy}`, cx * cellPx + 6, cy * cellPx + 18);
+      }
+    }
+
+    // Dorsal spine seam marker at u=0 / u=1 (Magenta)
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.85)';
+    ctx.fillRect(0, 0, 10, size);
+    ctx.fillRect(size - 10, 0, 10, size);
+
+    // Ventral belly center marker at u=0.5 (Cyan)
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.85)';
+    ctx.fillRect(size * 0.5 - 6, 0, 12, size);
+
+    const ct = new THREE.CanvasTexture(canvas);
+    ct.colorSpace = THREE.SRGBColorSpace;
+    ct.wrapS = THREE.RepeatWrapping;
+    ct.wrapT = THREE.RepeatWrapping;
+    ct.anisotropy = 4;
+    tex = ct;
+  }
+
+  sharedUvCheckerMat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.62,
+    metalness: 0.04,
+  });
+  return sharedUvCheckerMat;
+}
+
+/**
+ * Diagnostic Regional Soft-Body Heatmap Material (supports GPU Skinning):
+ * - Emerald = Belly & Flank Jiggle (aSoftRegion.x)
+ * - Cyan    = Throat & Ribcage Breathing (aSoftRegion.y)
+ * - Amber   = Thigh & Shoulder Muscle Flex (aSoftRegion.z)
+ * - Rose    = Secondary Soft Tissue & Inertial Lag (aSoftRegion.w)
+ * - Slate   = Rigid Skull / Spine / Horn Zone
+ */
+export function getSoftBodyHeatmapMaterial(): THREE.ShaderMaterial {
+  if (sharedSoftHeatmapMat) return sharedSoftHeatmapMat;
+  sharedSoftHeatmapMat = new THREE.ShaderMaterial({
+    vertexShader: `
+      attribute vec4 aSoftRegion;
+      varying vec4 vSoftRegion;
+      varying vec3 vNormalView;
+      #include <skinning_pars_vertex>
+      void main() {
+        vSoftRegion = aSoftRegion;
+        #include <beginnormal_vertex>
+        #include <skinbase_vertex>
+        #include <skinnormal_vertex>
+        vNormalView = normalize( normalMatrix * objectNormal );
+        #include <begin_vertex>
+        #include <skinning_vertex>
+        #include <project_vertex>
+      }
+    `,
+    fragmentShader: `
+      varying vec4 vSoftRegion;
+      varying vec3 vNormalView;
+      void main() {
+        vec3 baseSlate = vec3( 0.14, 0.17, 0.22 );
+        vec3 bellyCol  = vec3( 0.16, 0.84, 0.52 );
+        vec3 breathCol = vec3( 0.18, 0.78, 0.96 );
+        vec3 muscleCol = vec3( 0.96, 0.68, 0.14 );
+        vec3 lagCol    = vec3( 0.96, 0.28, 0.52 );
+
+        vec3 col = baseSlate;
+        col = mix( col, bellyCol,  clamp( vSoftRegion.x, 0.0, 1.0 ) );
+        col = mix( col, breathCol, clamp( vSoftRegion.y, 0.0, 1.0 ) * 0.85 );
+        col = mix( col, muscleCol, clamp( vSoftRegion.z, 0.0, 1.0 ) );
+        col = mix( col, lagCol,    clamp( vSoftRegion.w, 0.0, 1.0 ) * 0.85 );
+
+        float ndl = clamp( dot( normalize( vNormalView ), normalize( vec3( 0.4, 0.75, 0.55 ) ) ), 0.18, 1.0 );
+        gl_FragColor = vec4( col * ndl, 1.0 );
+      }
+    `,
+  });
+  return sharedSoftHeatmapMat;
+}
+
+/**
  * Applies live PBR MaterialTuningParams & Key Light Direction directly to a
  * DinosaurRig's MeshPhysicalMaterials and custom shader uniforms in-place
  * with zero geometry rebuilds and zero shader recompilations.
@@ -1794,6 +1903,19 @@ export function applyLiveMaterialTuningToRig(
       const geo = pb.skinMesh.geometry;
       if (geo.attributes.uv && !geo.attributes.uv2) {
         geo.setAttribute('uv2', geo.attributes.uv);
+      }
+      if (!geo.attributes.aSoftRegion) {
+        const count = geo.attributes.position.count;
+        geo.setAttribute(
+          'aSoftRegion',
+          new THREE.BufferAttribute(new Float32Array(count * 4), 4),
+        );
+      }
+      if (!geo.attributes.aCavityAo) {
+        const count = geo.attributes.position.count;
+        const aoArr = new Float32Array(count);
+        aoArr.fill(1.0);
+        geo.setAttribute('aCavityAo', new THREE.BufferAttribute(aoArr, 1));
       }
       const mat = pb.skinMesh.material;
       if (mat instanceof THREE.MeshPhysicalMaterial && !seen.has(mat)) {

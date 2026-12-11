@@ -23,6 +23,7 @@ export interface AnimParams {
   isFlying?: boolean;
   verticalSpeed?: number;
   muscleSimIntensity?: number; // 0..1 dynamic muscle flex & spring secondary motion
+  ikLocomotionWeight?: number; // 0..1 blend weight for physics IK pelvis/head ownership
 }
 
 export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
@@ -49,6 +50,7 @@ export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
     }
     rig.tailPivot.rotation.set(0, ease * 0.45, 0);
     rig.tailTipPivot.rotation.set(0, ease * 0.65, 0);
+    rig.syncSkeletonAndSoftBody?.(0.016, p.time, 0.25);
     return;
   }
 
@@ -107,6 +109,46 @@ export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
     swayMult = 0.042;
     baseSpinePitch = 0.02;
     headStabWeight = 0.45;
+  } else if (sp === 'parasaurolophus') {
+    baseFreq = 7.6;
+    speedFreqMult = 4.9;
+    baseAmpMult = 0.72;
+    vaultMult = 0.115;
+    rollMult = 0.044;
+    yawMult = 0.052;
+    swayMult = 0.062;
+    baseSpinePitch = 0.05;
+    headStabWeight = 0.82;
+  } else if (sp === 'stegosaurus') {
+    baseFreq = 5.4;
+    speedFreqMult = 3.6;
+    baseAmpMult = 0.58;
+    vaultMult = 0.075;
+    rollMult = 0.042;
+    yawMult = 0.038;
+    swayMult = 0.048;
+    baseSpinePitch = 0.02;
+    headStabWeight = 0.52;
+  } else if (sp === 'ankylosaurus') {
+    baseFreq = 5.8;
+    speedFreqMult = 3.6;
+    baseAmpMult = 0.54;
+    vaultMult = 0.065;
+    rollMult = 0.048;
+    yawMult = 0.04;
+    swayMult = 0.054;
+    baseSpinePitch = 0.015;
+    headStabWeight = 0.48;
+  } else if (sp === 'titanosaurus') {
+    baseFreq = 4.2;
+    speedFreqMult = 2.8;
+    baseAmpMult = 0.52;
+    vaultMult = 0.062;
+    rollMult = 0.032;
+    yawMult = 0.026;
+    swayMult = 0.036;
+    baseSpinePitch = 0.01;
+    headStabWeight = 0.76;
   }
 
   const strideFreq = p.inWater
@@ -116,7 +158,18 @@ export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
     : baseFreq + p.speedRatio * speedFreqMult;
   const strideAmp =
     Math.min(1.18, p.speedRatio) * (p.inWater ? 0.42 : baseAmpMult);
-  const phase = p.time * strideFreq;
+
+  const bm = rig.biomech;
+  const rawDt = bm.lastTime > 0 ? p.time - bm.lastTime : 0.016;
+  const simDt = Math.max(0.001, Math.min(0.05, rawDt));
+  if (bm.lastTime > 0 && (rawDt < -0.001 || rawDt > 0.5)) {
+    bm.gaitPhase = (p.time * strideFreq) % (Math.PI * 200);
+  } else {
+    bm.gaitPhase = (bm.gaitPhase + simDt * strideFreq) % (Math.PI * 200);
+  }
+  const phase = bm.gaitPhase;
+
+  const fkLocoWeight = 1 - Math.max(0, Math.min(1, p.ikLocomotionWeight ?? 0));
 
   const combo = p.attackComboStep ?? 1;
   const heavy = p.heavySkillAnim ?? 0;
@@ -317,22 +370,25 @@ export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
   const idleWeightShiftX =
     !isAquaticSpecies && !p.isFlying ? Math.sin(p.time * 0.85) * 0.018 * idleWeight : 0;
 
-  // Two vertical oscillations per stride cycle: sharp dip on weight acceptance, elastic rise on mid-stance vault
-  const gaitVault =
-    p.inWater && (isAquaticSpecies || sp === 'spinosaurus')
-      ? Math.sin(phase) * 0.04 * moveWeight
-      : (-Math.cos(phase * 2) + 0.18 * Math.sin(phase * 4)) * vaultMult * moveWeight;
-  const strideCrouch = -0.11 * moveWeight;
-
   // Spinosaurus amphibious swimming S-wave lateral undulation in water
   const spinoSwimActive = sp === 'spinosaurus' && p.inWater;
   const spinoSwimYaw = spinoSwimActive ? Math.sin(phase) * (0.14 + moveWeight * 0.12) : 0;
+  const isSwimOrFly = Boolean(p.isFlying) || isAquaticSpecies || spinoSwimActive;
+  const pelvisFkScale = isSwimOrFly ? 1 : fkLocoWeight;
+
+  // Two vertical oscillations per stride cycle: sharp dip on weight acceptance, elastic rise on mid-stance vault
+  const gaitVault =
+    (p.inWater && (isAquaticSpecies || sp === 'spinosaurus')
+      ? Math.sin(phase) * 0.04 * moveWeight
+      : (-Math.cos(phase * 2) + 0.18 * Math.sin(phase * 4)) * vaultMult * moveWeight) *
+    pelvisFkScale;
+  const strideCrouch = -0.11 * moveWeight * pelvisFkScale;
 
   rig.bodyPivot.position.x =
     idleWeightShiftX +
     (spinoSwimActive
       ? Math.cos(phase) * 0.08 * moveWeight
-      : -Math.sin(phase) * swayMult * moveWeight);
+      : -Math.sin(phase) * swayMult * moveWeight * pelvisFkScale);
   rig.bodyPivot.position.y =
     rig.baseBodyY +
     breath +
@@ -348,7 +404,9 @@ export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
 
   // Forward/backward body surge during stride push-off, strikes, barrage, execute & dashes
   const strideSurgeZ =
-    !isAquaticSpecies && !p.isFlying ? Math.sin(phase * 2) * 0.032 * moveWeight : 0;
+    !isAquaticSpecies && !p.isFlying
+      ? Math.sin(phase * 2) * 0.032 * moveWeight * fkLocoWeight
+      : 0;
   rig.bodyPivot.position.z =
     strideSurgeZ +
     atkStrike * (combo === 3 ? 0.52 : 0.32) -
@@ -366,13 +424,13 @@ export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
   const comboYaw = comboDir * (-atkCoil * 0.28 + atkStrike * 0.42);
   const pelvicStrideYaw = spinoSwimActive
     ? spinoSwimYaw
-    : -Math.sin(phase) * yawMult * moveWeight;
+    : -Math.sin(phase) * yawMult * moveWeight * pelvisFkScale;
   rig.bodyPivot.rotation.y =
     pelvicStrideYaw + comboYaw + heavyYaw + whipSpinY + flurryYaw + execYaw + hitWave * 0.16;
 
   // Lateral swagger roll over planted stance leg + combat banking
   const locomotionRoll =
-    Math.cos(phase) * rollMult * moveWeight + idleWeightShiftX * 0.45;
+    Math.cos(phase) * rollMult * moveWeight * pelvisFkScale + idleWeightShiftX * 0.45;
   rig.bodyPivot.rotation.z =
     locomotionRoll +
     comboDir * atkStrike * 0.14 +
@@ -384,9 +442,10 @@ export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
   // Forward pitch: balanced horizontal theropod spine, sprint lean, roar arch, combo slam
   const roarWave = Math.sin(p.roarAnim * Math.PI);
   const locomotionPitch =
-    baseSpinePitch * moveWeight +
-    p.speedRatio * (sp === 'raptor' ? 0.15 : 0.11) +
-    Math.sin(phase * 2) * 0.032 * moveWeight;
+    (baseSpinePitch * moveWeight +
+      p.speedRatio * (sp === 'raptor' ? 0.15 : 0.11) +
+      Math.sin(phase * 2) * 0.032 * moveWeight) *
+    pelvisFkScale;
   let targetPitch =
     p.drinkAnim > 0.01
       ? 0.42 * p.drinkAnim
@@ -724,15 +783,15 @@ export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
   // inertial nod timed to its front footfalls.
   const activeCombatHeadOverride =
     Math.min(1, (atkCoil + atkStrike + heavyT + ultT + flurryT + execT + roarWave + p.drinkAnim + hitWave + windup + (stunned > 0 ? 1 : 0)) * 1.4);
-  const stabEnv = moveWeight * (1 - activeCombatHeadOverride) * headStabWeight;
+  const stabEnv = moveWeight * (1 - activeCombatHeadOverride) * headStabWeight * pelvisFkScale;
 
   // Counter-pitch against torso locomotion pitch + subtle avian chicken-like thrust-hold phase
   const avianHeadThrustX =
-    sp === 'raptor' || isSkySpecies
+    (sp === 'raptor' || isSkySpecies
       ? Math.sin(phase * 2 - 0.6) * 0.048 * moveWeight
       : sp === 'triceratops'
         ? Math.sin(phase * 2 - 0.8) * 0.055 * moveWeight // heavy frill/skull inertial nod
-        : Math.sin(phase * 2 - 0.5) * 0.028 * moveWeight;
+        : Math.sin(phase * 2 - 0.5) * 0.028 * moveWeight) * pelvisFkScale;
   const stabilizedPitchX = -locomotionPitch * 0.62 * stabEnv + avianHeadThrustX;
   const stabilizedYawY = -pelvicStrideYaw * 0.78 * stabEnv;
   const stabilizedRollZ = -locomotionRoll * 0.72 * stabEnv;
@@ -795,9 +854,6 @@ export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
   // BIO-MECHANICAL SECOND-ORDER SPRING KINEMATICS & SUSPENSION-BRIDGE TAIL
   // ==========================================================================
   const simStrength = p.muscleSimIntensity ?? 0.72;
-  const bm = rig.biomech;
-  const rawDt = bm.lastTime > 0 ? p.time - bm.lastTime : 0.016;
-  const simDt = Math.max(0.001, Math.min(0.05, rawDt));
   bm.lastTime = p.time;
 
   if (simStrength > 0.01) {
@@ -933,4 +989,6 @@ export function animateDinosaurRig(rig: DinosaurRig, p: AnimParams): void {
       bm.tailLag * 0.75 * simStrength,
     0,
   );
+
+  rig.syncSkeletonAndSoftBody?.(simDt, p.time, simStrength);
 }

@@ -12,6 +12,59 @@ import {
   VoxelOperatorOptions,
 } from '../spriteStack';
 
+export const BONE_IDX = {
+  ROOT: 0,
+  CHEST: 1,
+  NECK: 2,
+  HEAD: 3,
+  JAW: 4,
+  TAIL_BASE: 5,
+  TAIL_MID: 6,
+  TAIL_TIP: 7,
+  LEG_L: 8,
+  LEG_KNEE_L: 9,
+  LEG_R: 10,
+  LEG_KNEE_R: 11,
+  FRONT_L: 12,
+  FRONT_KNEE_L: 13,
+  FRONT_R: 14,
+  FRONT_KNEE_R: 15,
+} as const;
+
+export interface UnifiedSpeciesGeometryBuild {
+  skinGeo: THREE.BufferGeometry;
+  boneGeo: THREE.BufferGeometry | null;
+  membraneGeo: THREE.BufferGeometry | null;
+  eyeGeo: THREE.BufferGeometry | null;
+  mouthGeo: THREE.BufferGeometry | null;
+}
+
+export interface SpeciesSkeletonSpec {
+  baseBodyY: number;
+  quadruped: boolean;
+  bodyPivotPos: [number, number, number];
+  headPivotPos: [number, number, number];
+  jawPivotPos: [number, number, number];
+  tailPivotPos: [number, number, number];
+  tailTipPivotPos: [number, number, number];
+  chestPos?: [number, number, number];
+  neckPos?: [number, number, number];
+  headBonePos?: [number, number, number];
+  tailMidPos?: [number, number, number];
+  tailTipLocalPos?: [number, number, number];
+  legLPos: [number, number, number];
+  legKneeLPos: [number, number, number];
+  legRPos: [number, number, number];
+  legKneeRPos: [number, number, number];
+  frontLegLPos?: [number, number, number];
+  frontLegKneeLPos?: [number, number, number];
+  frontLegRPos?: [number, number, number];
+  frontLegKneeRPos?: [number, number, number];
+  armLPos?: [number, number, number];
+  armRPos?: [number, number, number];
+  ikMetrics: RigIkMetrics;
+}
+
 export interface SculptOptions {
   stage: PipelineStageId;
   vdmPlating: boolean;
@@ -48,6 +101,7 @@ export function getSculptKey(opts: SculptOptions): string {
 
 export interface BioMechState {
   lastTime: number;
+  gaitPhase: number;
   neckLag: number;
   neckVel: number;
   tailLag: number;
@@ -91,6 +145,38 @@ export interface ProceduralPartBinding {
   mouthMesh?: THREE.Mesh;
 }
 
+export interface DinoSoftBodyState {
+  bellyJiggle: number;
+  bellyVel: number;
+  breathPhase: number;
+  throatExpand: number;
+  muscleFlexL: number;
+  muscleFlexR: number;
+  inertialLagX: number;
+  inertialLagY: number;
+  lastBodyY: number;
+  lastBodyVelY: number;
+}
+
+export interface DinoRigBones {
+  root: THREE.Bone;
+  chest: THREE.Bone;
+  neck: THREE.Bone;
+  head: THREE.Bone;
+  jaw: THREE.Bone;
+  tailBase: THREE.Bone;
+  tailMid: THREE.Bone;
+  tailTip: THREE.Bone;
+  legL: THREE.Bone;
+  legKneeL: THREE.Bone;
+  legR: THREE.Bone;
+  legKneeR: THREE.Bone;
+  frontL: THREE.Bone;
+  frontKneeL: THREE.Bone;
+  frontR: THREE.Bone;
+  frontKneeR: THREE.Bone;
+}
+
 export interface DinosaurRig {
   species: SpeciesId;
   root: THREE.Group;
@@ -120,6 +206,17 @@ export interface DinosaurRig {
   baseBodyY: number;
   lodState: 'high' | 'low';
   shadowState: boolean;
+  skinnedBody?: THREE.SkinnedMesh;
+  skinnedMembrane?: THREE.SkinnedMesh;
+  skeleton?: THREE.Skeleton;
+  bones?: DinoRigBones;
+  softBodyState?: DinoSoftBodyState;
+  syncSkeletonPose?: () => void;
+  syncSkeletonAndSoftBody?: (
+    dt: number,
+    elapsed: number,
+    intensity?: number,
+  ) => void;
   dispose: () => void;
 }
 

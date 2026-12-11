@@ -31,6 +31,8 @@ export interface WorldPropAssets {
   palmCrownDepthMat: THREE.MeshDepthMaterial;
   fernGeo: THREE.BufferGeometry;
   fernMat: THREE.MeshStandardMaterial;
+  grassGeo: THREE.BufferGeometry;
+  grassMat: THREE.MeshStandardMaterial;
   rockGeo: THREE.BufferGeometry;
   rockGeos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
   rockMat: THREE.MeshStandardMaterial;
@@ -389,34 +391,34 @@ export function createSharedWorldPropAssets(
     0.1,
   );
 
-  // 5. Redesigned Prehistoric Ferns (9 Layered Pinnate Alpha-Cutout Fronds)
+  // 5. Redesigned Prehistoric Ferns (11 Layered Pinnate Alpha-Cutout Fronds in 2 Whorls)
   const fernParts: THREE.BufferGeometry[] = [];
-  for (let f = 0; f < 6; f++) {
-    const yaw = (f / 6) * Math.PI * 2 + 0.1;
-    fernParts.push(buildCurvedFernCard(1.38, 0.72, 0.48, 0.34, yaw, 0.06));
+  for (let f = 0; f < 7; f++) {
+    const yaw = (f / 7) * Math.PI * 2 + 0.1;
+    fernParts.push(buildCurvedFernCard(1.48, 0.78, 0.52, 0.36, yaw, 0.06));
   }
-  for (let f = 0; f < 3; f++) {
-    const yaw = (f / 3) * Math.PI * 2 + 0.55;
-    fernParts.push(buildCurvedFernCard(0.96, 0.54, 0.68, 0.22, yaw, 0.1));
+  for (let f = 0; f < 4; f++) {
+    const yaw = (f / 4) * Math.PI * 2 + 0.45;
+    fernParts.push(buildCurvedFernCard(1.06, 0.58, 0.72, 0.24, yaw, 0.12));
   }
   const fernGeo = mergeStaticGeos(fernParts);
   bakeSmartPropColors(fernGeo, {
     baseHex: '#D8EBD0',
-    cavityHex: '#6E8F60',
+    cavityHex: '#5D8052',
     topHex: '#FFFFFF',
     minY: 0,
-    maxY: 0.78,
-    cavityStrength: 0.58,
-    topStrength: 0.32,
+    maxY: 0.85,
+    cavityStrength: 0.62,
+    topStrength: 0.34,
   });
   const fernMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     vertexColors: true,
     map: pbrTex.fernFrondAlbedo,
-    alphaTest: 0.36,
+    alphaTest: 0.32,
     transparent: false,
     side: THREE.DoubleSide,
-    roughness: 0.6,
+    roughness: 0.58,
     metalness: 0.01,
     flatShading: false,
   });
@@ -426,6 +428,50 @@ export function createSharedWorldPropAssets(
     '#A8EA42',
     pbrTex.windTimeUniform,
     0.045,
+  );
+
+  // 5b. Prehistoric Meadow Grass & Shoreline Reed Tufts (3 crossed arched cards)
+  const grassParts: THREE.BufferGeometry[] = [];
+  for (let gIdx = 0; gIdx < 3; gIdx++) {
+    const plane = new THREE.PlaneGeometry(0.95, 0.88, 2, 2);
+    const gPos = plane.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < gPos.count; i++) {
+      const py = gPos.getY(i) + 0.44; // bottom at y = 0
+      const topT = py / 0.88;
+      gPos.setY(i, Math.max(-0.04, py - 0.03));
+      gPos.setZ(i, gPos.getZ(i) + topT * topT * 0.14);
+    }
+    plane.rotateY((gIdx / 3) * Math.PI + 0.25);
+    plane.computeVertexNormals();
+    grassParts.push(plane);
+  }
+  const grassGeo = mergeStaticGeos(grassParts);
+  bakeSmartPropColors(grassGeo, {
+    baseHex: '#D0E4B8',
+    cavityHex: '#557A40',
+    topHex: '#F4FAD8',
+    minY: 0,
+    maxY: 0.88,
+    cavityStrength: 0.62,
+    topStrength: 0.3,
+  });
+  const grassMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    vertexColors: true,
+    map: pbrTex.grassTuftAlbedo,
+    alphaTest: 0.32,
+    transparent: false,
+    side: THREE.DoubleSide,
+    roughness: 0.68,
+    metalness: 0.01,
+    flatShading: false,
+  });
+  applyFoliageTranslucencyShader(
+    grassMat,
+    0.6,
+    '#B8F060',
+    pbrTex.windTimeUniform,
+    0.055,
   );
 
   // 6. Redesigned Multi-Variant Geological Boulders & Outcrops (simplex-noise cleavage planes)
@@ -488,13 +534,13 @@ export function createSharedWorldPropAssets(
   ];
   const bushGeo = mergeStaticGeos(bushParts);
   bakeSmartPropColors(bushGeo, {
-    baseHex: '#3F7840',
-    cavityHex: '#1E3F24',
-    topHex: '#6AA45C',
+    baseHex: '#4FA84B',
+    cavityHex: '#286432',
+    topHex: '#8AE06C',
     minY: 0,
     maxY: 1.35,
-    cavityStrength: 0.65,
-    topStrength: 0.35,
+    cavityStrength: 0.55,
+    topStrength: 0.42,
   });
   const bushMat = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
@@ -548,6 +594,8 @@ export function createSharedWorldPropAssets(
     palmCrownDepthMat,
     fernGeo,
     fernMat,
+    grassGeo,
+    grassMat,
     rockGeos[0],
     rockGeos[1],
     rockGeos[2],
@@ -580,6 +628,8 @@ export function createSharedWorldPropAssets(
     palmCrownDepthMat,
     fernGeo,
     fernMat,
+    grassGeo,
+    grassMat,
     rockGeo,
     rockGeos,
     rockMat,

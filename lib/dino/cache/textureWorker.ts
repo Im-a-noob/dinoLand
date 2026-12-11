@@ -177,18 +177,18 @@ function bakeWorld(kind, size) {
       var v = py / size;
       for (var px = 0; px < size; px++) {
         var u = px / size;
-        var macro = periodicFbm(u, v, 6, 13.7, 3);
-        var pebble = periodicFbm(u, v, 24, 57.3, 2);
-        var hv = macro * 0.65 + pebble * 0.35;
+        var macro = periodicFbm(u, v, 4, 13.7, 3);
+        var softDetail = periodicFbm(u, v, 10, 57.3, 2);
+        var hv = macro * 0.75 + softDetail * 0.25;
         var i = py * size + px;
         h[i] = hv;
-        var ao = clamp255(clamp(0.76 + hv * 0.24, 0.55, 1.0) * 255);
-        var rough = clamp255(clamp(0.76 + (1 - hv) * 0.2, 0.58, 0.96) * 255);
+        var ao = clamp255(clamp(0.84 + hv * 0.16, 0.78, 1.0) * 255);
+        var rough = clamp255(clamp(0.72 + (1 - hv) * 0.16, 0.65, 0.90) * 255);
         var idx4 = i * 4;
         orm[idx4] = ao; orm[idx4 + 1] = rough; orm[idx4 + 2] = 6; orm[idx4 + 3] = 255;
       }
     }
-    return { size: size, normal: buildSobelNormal(h, size, 2.8), orm: orm };
+    return { size: size, normal: buildSobelNormal(h, size, 1.1), orm: orm };
   }
   if (kind === 'water') {
     var h = new Float32Array(count);
@@ -278,15 +278,15 @@ function bakeWorld(kind, size) {
       var crackField = Math.abs(periodicFbm(u, v, 6, 203.9, 3) - 0.5);
       var crackMask = clamp(1 - crackField * 15, 0, 1);
       var fleck = hash2D(px, py, 91.2) > 0.93 ? 0.12 : 0;
-      var hv = clamp(strata * 0.26 + macroChip * 0.5 + microGrain * 0.24 - crackMask * 0.36, 0, 1);
+      var hv = clamp(strata * 0.3 + macroChip * 0.52 + microGrain * 0.18 - crackMask * 0.18, 0, 1);
       var i = py * size + px;
       h[i] = hv;
-      var tone = clamp(0.72 + hv * 0.26 - crackMask * 0.32 + fleck, 0.36, 1.0);
-      var warmTint = (macroChip - 0.5) * 14;
+      var tone = clamp(0.8 + hv * 0.2 - crackMask * 0.18 + fleck, 0.52, 1.0);
+      var warmTint = (macroChip - 0.5) * 16;
       var idx4 = i * 4;
-      alb[idx4] = clamp255(234 * tone + warmTint);
-      alb[idx4 + 1] = clamp255(232 * tone + warmTint * 0.5);
-      alb[idx4 + 2] = clamp255(227 * tone - warmTint * 0.6);
+      alb[idx4] = clamp255(242 * tone + warmTint);
+      alb[idx4 + 1] = clamp255(239 * tone + warmTint * 0.5);
+      alb[idx4 + 2] = clamp255(232 * tone - warmTint * 0.6);
       alb[idx4 + 3] = 255;
       var ao = clamp255(clamp(0.55 + hv * 0.45 - crackMask * 0.28, 0.25, 1.0) * 255);
       var rough = clamp255(clamp(0.58 + (1 - hv) * 0.34 + crackMask * 0.14 - fleck * 0.8, 0.38, 0.96) * 255);
@@ -294,6 +294,25 @@ function bakeWorld(kind, size) {
     }
   }
   return { size: size, albedo: alb, normal: buildSobelNormal(h, size, 3.8), orm: orm };
+}
+
+function samplePolkaSpotDist(u, v, grid) {
+  var gx = u * grid, gy = v * grid;
+  var ix = Math.floor(gx), iy = Math.floor(gy);
+  var best = 999.0;
+  for (var dy = -1; dy <= 1; dy++) {
+    for (var dx = -1; dx <= 1; dx++) {
+      var cx = (ix + dx + grid) % grid;
+      var cy = (iy + dy + grid) % grid;
+      var jx = 0.25 + hash2D(cx, cy, 41.2) * 0.5;
+      var jy = 0.25 + hash2D(cx, cy, 97.5) * 0.5;
+      var ddx = gx - (ix + dx + jx);
+      var ddy = gy - (iy + dy + jy);
+      var d = Math.hypot(ddx, ddy);
+      if (d < best) best = d;
+    }
+  }
+  return best;
 }
 
 function bakeSkin(req) {
@@ -304,12 +323,10 @@ function bakeSkin(req) {
   var heightBuf = new Float32Array(count);
 
   var cPrim = req.primaryRgb, cSec = req.secondaryRgb, cAcc = req.accentRgb;
-  var cBel = req.bellyRgb, cDark = req.darkRgb;
-  var cDirt = req.dirtRgb, cMoss = req.mossRgb, cWear = req.wearRgb;
+  var cBel = req.bellyRgb;
   var pattern = req.pattern;
   var isConstruct = req.isConstruct, isHero = req.isHero, inWater = req.inWater;
   var baseRough = req.baseRoughness;
-  var dirtW = req.dirtWeight, mossW = req.mossWeight, erosW = req.erosionWeight;
   var isBlockout = req.blockoutStage;
 
   for (var py = 0; py < size; py++) {
@@ -317,48 +334,33 @@ function bakeSkin(req) {
     for (var px = 0; px < size; px++) {
       var u = px / size;
       var dorsalDist = Math.abs(u - 0.5) * 2;
-      var bellyMask = smoothstep(0.55, 0.16, dorsalDist);
-      var dorsalMask = smoothstep(0.68, 0.96, dorsalDist);
-      var flankMask = clamp(1 - bellyMask - dorsalMask * 0.7, 0, 1);
+      var bellyMask = smoothstep(0.56, 0.18, dorsalDist);
+      var dorsalMask = smoothstep(0.66, 0.95, dorsalDist);
 
-      var warpN = fbm2D(u * 6.5, v * 6.5, 13.4, 3);
-      var fineN = fbm2D(u * 26.0, v * 26.0, 91.7, 2);
+      // Clean low-frequency painterly softness (zero gritty micro-noise or dark polygon cracks)
+      var warpN = fbm2D(u * 3.5, v * 3.5, 13.4, 2);
+      var bellyBand = Math.sin(v * Math.PI * 22) * 0.5 + 0.5;
 
-      var vLarge = sampleVoronoi(u, v, GRID_LARGE);
-      var vFine = sampleVoronoi(u, v, GRID_FINE);
-      var domeLarge = smoothstep(0.03, 0.24, vLarge.edge);
-      var domeFine = smoothstep(0.02, 0.2, vFine.edge);
-      var cellTint = (hash2D(vLarge.cellId, 3, 29.1) - 0.5) * 0.16;
-
-      var scaleMask = lerp(domeFine, domeLarge, dorsalMask * 0.85 + 0.15);
-      var scuteGroove = 1 - scaleMask;
-
-      var bellyRow = Math.sin(v * Math.PI * 36) * 0.5 + 0.5;
-      var bellyPlate = smoothstep(0.14, 0.42, bellyRow);
-      var organicHeight = lerp(scaleMask, bellyPlate, bellyMask * 0.82);
-
-      var foldNoise = Math.sin(v * Math.PI * 12 + warpN * 2.8) * 0.5 + 0.5;
-      var skinFold = smoothstep(0.62, 0.96, foldNoise) * flankMask * 0.18;
-
-      var r = lerp(cPrim[0], cSec[0], warpN * 0.45);
-      var g = lerp(cPrim[1], cSec[1], warpN * 0.45);
-      var b = lerp(cPrim[2], cSec[2], warpN * 0.45);
+      var r = lerp(cPrim[0], cSec[0], dorsalMask * 0.24 + (warpN - 0.5) * 0.12);
+      var g = lerp(cPrim[1], cSec[1], dorsalMask * 0.24 + (warpN - 0.5) * 0.12);
+      var b = lerp(cPrim[2], cSec[2], dorsalMask * 0.24 + (warpN - 0.5) * 0.12);
 
       var patternMask = 0, accentMask = 0;
       if (pattern === 'stripes') {
-        var band = Math.sin((v * 9.5 + warpN * 1.15) * Math.PI * 2);
-        patternMask = smoothstep(0.12, 0.62, band) * (1 - bellyMask * 0.88);
-        accentMask = smoothstep(0.75, 0.96, band) * dorsalMask;
+        var band = Math.sin((v * 7.5 + (warpN - 0.5) * 0.45) * Math.PI * 2);
+        patternMask = smoothstep(0.22, 0.56, band) * (1 - bellyMask * 0.9);
+        accentMask = smoothstep(0.72, 0.94, band) * dorsalMask;
       } else if (pattern === 'spots') {
-        var sp = fbm2D(u * 14 + warpN, v * 14 - warpN, 41.2, 2);
-        patternMask = smoothstep(0.56, 0.72, sp) * (1 - bellyMask * 0.85);
-        accentMask = smoothstep(0.74, 0.86, sp) * flankMask;
+        var spotDist = samplePolkaSpotDist(u, v, 7);
+        patternMask = smoothstep(0.28, 0.16, spotDist) * (1 - bellyMask * 0.88);
+        accentMask = smoothstep(0.14, 0.06, spotDist) * (1 - bellyMask * 0.88);
       } else if (pattern === 'ridge') {
-        patternMask = dorsalMask * (0.65 + 0.35 * warpN);
-        accentMask = smoothstep(0.84, 0.98, dorsalDist);
+        var flankStripe = smoothstep(0.52, 0.72, dorsalDist) * (1 - smoothstep(0.78, 0.94, dorsalDist));
+        patternMask = flankStripe * 0.85;
+        accentMask = smoothstep(0.74, 0.94, dorsalDist);
       } else if (pattern === 'web_grid') {
-        var wx = Math.abs(((u * 14 + warpN * 0.12) % 1) - 0.5);
-        var wy = Math.abs(((v * 14 + warpN * 0.12) % 1) - 0.5);
+        var wx = Math.abs(((u * 14 + (warpN - 0.5) * 0.06) % 1) - 0.5);
+        var wy = Math.abs(((v * 14 + (warpN - 0.5) * 0.06) % 1) - 0.5);
         var web = smoothstep(0.06, 0.015, Math.min(wx, wy));
         patternMask = web * 0.88;
         accentMask = smoothstep(0.86, 0.98, dorsalDist) * 0.65;
@@ -369,52 +371,39 @@ function bakeSkin(req) {
         patternMask = seam * 0.82 + smoothstep(0.45, 0.7, dorsalDist) * 0.35;
         accentMask = smoothstep(0.85, 0.97, dorsalDist) * 0.8;
       } else if (pattern === 'symbiote_veins' || pattern === 'gamma_surge') {
-        var veinField = Math.abs(fbm2D(u * 12, v * 12, 77.7, 3) - 0.5);
-        var vein = smoothstep(0.06, 0.01, veinField);
+        var veinField = Math.abs(fbm2D(u * 9, v * 9, 77.7, 2) - 0.5);
+        var vein = smoothstep(0.065, 0.015, veinField);
         patternMask = vein * 0.65;
         accentMask = vein * (0.45 + dorsalMask * 0.55);
       } else if (pattern === 'vibranium_weave' || pattern === 'star_shield') {
-        var diag = Math.sin((u + v) * Math.PI * 24) * Math.sin((u - v) * Math.PI * 24);
+        var diag = Math.sin((u + v) * Math.PI * 20) * Math.sin((u - v) * Math.PI * 20);
         patternMask = smoothstep(0.2, 0.75, diag) * 0.55;
         accentMask = smoothstep(0.8, 0.95, dorsalDist) * 0.7;
       } else {
-        patternMask = smoothstep(0.45, 0.76, warpN) * (1 - bellyMask * 0.7);
-        accentMask = dorsalMask * smoothstep(0.55, 0.85, fineN);
+        patternMask = smoothstep(0.46, 0.72, warpN) * (1 - bellyMask * 0.8);
+        accentMask = dorsalMask * 0.45;
       }
 
       if (!isBlockout) {
-        r = lerp(r, cSec[0], patternMask * 0.82);
-        g = lerp(g, cSec[1], patternMask * 0.82);
-        b = lerp(b, cSec[2], patternMask * 0.82);
-        r = lerp(r, cAcc[0], accentMask * 0.86);
-        g = lerp(g, cAcc[1], accentMask * 0.86);
-        b = lerp(b, cAcc[2], accentMask * 0.86);
+        r = lerp(r, cSec[0], patternMask * 0.86);
+        g = lerp(g, cSec[1], patternMask * 0.86);
+        b = lerp(b, cSec[2], patternMask * 0.86);
+        r = lerp(r, cAcc[0], accentMask * 0.88);
+        g = lerp(g, cAcc[1], accentMask * 0.88);
+        b = lerp(b, cAcc[2], accentMask * 0.88);
       }
 
-      r = lerp(r, cBel[0], bellyMask * 0.92);
-      g = lerp(g, cBel[1], bellyMask * 0.92);
-      b = lerp(b, cBel[2], bellyMask * 0.92);
+      // Soft cheerful belly cream tone with faint plush belly bands
+      var bellyTone = 0.96 + bellyBand * 0.06;
+      r = lerp(r, clamp255(cBel[0] * bellyTone), bellyMask * 0.94);
+      g = lerp(g, clamp255(cBel[1] * bellyTone), bellyMask * 0.94);
+      b = lerp(b, clamp255(cBel[2] * bellyTone), bellyMask * 0.94);
 
-      var shadeMult = 1 + cellTint * (1 - bellyMask * 0.6) - scuteGroove * (isHero ? 0.14 : 0.28) - skinFold * 0.25;
-      r *= shadeMult; g *= shadeMult; b *= shadeMult;
+      // Gentle storybook back highlight without harsh dark cracks or grime
+      var softShade = 0.97 + dorsalMask * 0.05 + (warpN - 0.5) * 0.04;
+      r *= softShade; g *= softShade; b *= softShade;
 
-      var dirtMask = clamp(bellyMask * 0.65 + (1 - dorsalMask) * 0.35, 0, 1) * smoothstep(0.35, 0.85, warpN) * dirtW;
-      var mossMask = dorsalMask * smoothstep(0.42, 0.84, fbm2D(u * 10, v * 10, 123.5, 2)) * mossW;
-      var erosMask = smoothstep(0.62, 0.92, fineN) * erosW * (0.45 + dorsalMask * 0.55);
-
-      r = lerp(r, cDirt[0], dirtMask * 0.52);
-      g = lerp(g, cDirt[1], dirtMask * 0.52);
-      b = lerp(b, cDirt[2], dirtMask * 0.52);
-
-      r = lerp(r, cMoss[0], mossMask * 0.55);
-      g = lerp(g, cMoss[1], mossMask * 0.55);
-      b = lerp(b, cMoss[2], mossMask * 0.55);
-
-      r = lerp(r, cWear[0], erosMask * 0.4);
-      g = lerp(g, cWear[1], erosMask * 0.4);
-      b = lerp(b, cWear[2], erosMask * 0.4);
-
-      if (inWater) { r *= 0.82; g *= 0.84; b *= 0.88; }
+      if (inWater) { r *= 0.92; g *= 0.94; b *= 0.96; }
 
       var i = py * size + px;
       var idx4 = i * 4;
@@ -423,24 +412,24 @@ function bakeSkin(req) {
       alb[idx4 + 2] = clamp255(b);
       alb[idx4 + 3] = 255;
 
-      var hVal = clamp(organicHeight * 0.72 + fineN * 0.18 + (isConstruct ? 0.05 : -skinFold * 0.35) - erosMask * 0.18, 0, 1);
+      var hVal = clamp(0.55 + (warpN - 0.5) * 0.18 + patternMask * 0.08 + bellyMask * bellyBand * 0.06, 0, 1);
       heightBuf[i] = hVal;
 
-      // Packed ORM linear map: R = Cavity AO, G = Roughness, B = Metalness/Mask, A = 255
-      var cavityVal = clamp(0.46 + organicHeight * 0.54 - skinFold * 0.38 - dirtMask * 0.15, 0.24, 1.0);
+      // Packed ORM linear map: high soft AO + silky satin clay roughness
+      var cavityVal = clamp(0.84 + hVal * 0.16, 0.82, 1.0);
       var roughVal = clamp(
-        baseRough + scuteGroove * 0.22 + dirtMask * 0.24 + mossMask * 0.18 - (inWater ? 0.36 : 0) - dorsalMask * 0.06,
-        inWater ? 0.12 : 0.22,
-        0.96
+        baseRough * 0.85 - dorsalMask * 0.05 - (inWater ? 0.28 : 0),
+        inWater ? 0.16 : 0.36,
+        0.74
       );
       orm[idx4] = clamp255(cavityVal * 255);
       orm[idx4 + 1] = clamp255(roughVal * 255);
-      orm[idx4 + 2] = clamp255((isConstruct ? 0.65 : isHero ? 0.35 : 0.08) * 255);
+      orm[idx4 + 2] = clamp255((isConstruct ? 0.65 : isHero ? 0.35 : 0.06) * 255);
       orm[idx4 + 3] = 255;
     }
   }
 
-  var normal = buildSobelNormal(heightBuf, size, isHero ? 2.2 : 3.4);
+  var normal = buildSobelNormal(heightBuf, size, isHero ? 0.65 : 0.85);
   return { size: size, albedo: alb, normal: normal, orm: orm };
 }
 

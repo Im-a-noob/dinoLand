@@ -28,6 +28,8 @@ const SHOWCASE_SPECIES: SpeciesId[] = [
   'raptor',
   'triceratops',
   'spinosaurus',
+  'stegosaurus',
+  'parasaurolophus',
 ];
 
 const SHOWCASE_SKINS = SKIN_CATALOG.filter((s) => s.packId === 'primal').slice(

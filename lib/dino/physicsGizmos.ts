@@ -201,6 +201,42 @@ export class PhysicsGizmoRenderer {
           this.pushCircleXZ(t.x, t.y + 0.05, t.z, 0.28, 10, r, g, bl);
           this.pushCross(t.x, t.y + 0.06, t.z, 0.14, r, g, bl);
 
+          if (f.isStepping) {
+            // Predictive Raibert foothold arc: start -> current -> predicted landing goal
+            this.pushLine(
+              f.stepStartWorld.x,
+              f.stepStartWorld.y + 0.05,
+              f.stepStartWorld.z,
+              t.x,
+              t.y + 0.05,
+              t.z,
+              0.96,
+              0.76,
+              0.24,
+            );
+            this.pushLine(
+              t.x,
+              t.y + 0.05,
+              t.z,
+              f.stepGoalWorld.x,
+              f.stepGoalWorld.y + 0.05,
+              f.stepGoalWorld.z,
+              0.98,
+              0.6,
+              0.18,
+            );
+            this.pushCircleXZ(
+              f.stepGoalWorld.x,
+              f.stepGoalWorld.y + 0.04,
+              f.stepGoalWorld.z,
+              0.18,
+              8,
+              0.98,
+              0.6,
+              0.18,
+            );
+          }
+
           // Pole vector line from knee -> pole
           this.pushLine(
             f.debugKneeWorld.x,

@@ -122,6 +122,7 @@ export function attachBioMechSkeleton(
   const makeGroup = (parent: THREE.Group): THREE.Group => {
     const g = new THREE.Group();
     g.visible = initiallyVisible;
+    g.userData.isStudioOverlay = true;
     parent.add(g);
     skeletonGroups.push(g);
     return g;
@@ -162,21 +163,23 @@ export function attachBioMechSkeleton(
   addBoneSegment(jawSkel, [0, 0, 0], [0, -0.04, 0.75], 0.75);
   jointCount += 1;
 
-  // 4. Caudal Tail Chain inside tailPivot & tailTipPivot
+  // 4. Caudal Tail Chain inside tailPivot & tailTipPivot (synced to species tailBaseLen & tailTipLen)
+  const tBase = Math.max(0.3, rigParts.ikMetrics.tailBaseLen);
+  const tTip = Math.max(0.25, rigParts.ikMetrics.tailTipLen);
   const tailSkel = makeGroup(rigParts.tailPivot);
   addJointNode(tailSkel, [0, 0, 0], 0.95);
-  addJointNode(tailSkel, [0, -0.02, -0.75], 0.8);
-  addJointNode(tailSkel, [0, -0.04, -1.42], 0.65);
+  addJointNode(tailSkel, [0, -0.01, -tBase * 0.5], 0.8);
+  addJointNode(tailSkel, [0, -0.02, -tBase], 0.65);
   jointCount += 3;
-  addBoneSegment(tailSkel, [0, 0, 0], [0, -0.02, -0.75], 1.0);
-  addBoneSegment(tailSkel, [0, -0.02, -0.75], [0, -0.04, -1.42], 0.8);
-  addBoneSegment(tailSkel, [0, 0.14, 0], [0, 0.06, -1.3], 0.45, true);
+  addBoneSegment(tailSkel, [0, 0, 0], [0, -0.01, -tBase * 0.5], 1.0);
+  addBoneSegment(tailSkel, [0, -0.01, -tBase * 0.5], [0, -0.02, -tBase], 0.8);
+  addBoneSegment(tailSkel, [0, 0.14, 0], [0, 0.05, -tBase * 0.9], 0.45, true);
 
   const tailTipSkel = makeGroup(rigParts.tailTipPivot);
   addJointNode(tailTipSkel, [0, 0, 0], 0.65);
-  addJointNode(tailTipSkel, [0, -0.04, -1.2], 0.5);
+  addJointNode(tailTipSkel, [0, -0.02, -tTip], 0.5);
   jointCount += 2;
-  addBoneSegment(tailTipSkel, [0, 0, 0], [0, -0.04, -1.2], 0.65);
+  addBoneSegment(tailTipSkel, [0, 0, 0], [0, -0.02, -tTip], 0.65);
 
   // 5. Digitigrade / Columnar Articulated 2-Bone Legs (Hip -> Knee -> Ankle -> Foot)
   const addArticulatedLegBones = (
@@ -215,8 +218,11 @@ export function attachBioMechSkeleton(
     rigParts.frontLegKneeL &&
     rigParts.frontLegKneeR
   ) {
-    addArticulatedLegBones(rigParts.frontLegL, rigParts.frontLegKneeL, upperDrop, lowerDrop, kneeZ, true);
-    addArticulatedLegBones(rigParts.frontLegR, rigParts.frontLegKneeR, upperDrop, lowerDrop, kneeZ, true);
+    const frontUpperDrop = Math.max(0.2, Math.abs(rigParts.frontLegKneeL.position.y));
+    const frontKneeZ = rigParts.frontLegKneeL.position.z;
+    const frontLowerDrop = Math.max(0.2, Math.abs(rigParts.bodyPivot.position.y + rigParts.frontLegL.position.y + rigParts.frontLegKneeL.position.y - 0.05));
+    addArticulatedLegBones(rigParts.frontLegL, rigParts.frontLegKneeL, frontUpperDrop, frontLowerDrop, frontKneeZ, true);
+    addArticulatedLegBones(rigParts.frontLegR, rigParts.frontLegKneeR, frontUpperDrop, frontLowerDrop, frontKneeZ, true);
   }
   if (rigParts.armL && rigParts.armR) {
     for (const arm of [rigParts.armL, rigParts.armR]) {
@@ -398,27 +404,6 @@ export function syncHeroSkinAttachment(
     }
 
     rig.bodyPivot.add(spiderGroup);
-
-    // Wrist Web-Shooter gauntlets on forearms / front legs
-    const limbs = [rig.armL ?? rig.frontLegL, rig.armR ?? rig.frontLegR];
-    for (let i = 0; i < limbs.length; i++) {
-      const limb = limbs[i];
-      if (!limb) continue;
-      const shooter = makeHeroTagGroup();
-      const band = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.11, 0.1, 0.12, 10),
-        blackCarbonMat,
-      );
-      band.position.set(0, -0.26, 0.08);
-      const spinneret = new THREE.Mesh(
-        new THREE.BoxGeometry(0.05, 0.05, 0.09),
-        eyeGlowMat,
-      );
-      spinneret.position.set(0, 0.02, 0.1);
-      band.add(spinneret);
-      shooter.add(band);
-      limb.add(shooter);
-    }
   } else if (kind === 'symbiote_crest') {
     // VENOM SYMBIOTE: Jagged White Symbiote Spider Crest + Bio-Tendril Spines
     const venomGroup = makeHeroTagGroup();

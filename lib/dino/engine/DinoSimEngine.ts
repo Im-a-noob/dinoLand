@@ -10,6 +10,7 @@ import {
   CdpMetricsSnapshot,
   CombatFloatingText,
   CombatOverlayFrame,
+  CoopTransportMode,
   createDefaultPhysicsIkConfig,
   createDefaultSmartMaterial,
   createEmptySkillRanks,
@@ -42,19 +43,28 @@ import {
   TextureScale,
   ToastNotice,
   UltimateSkillId,
+  WeatherKind,
 } from '../types';
 import {
   buildPrehistoricWorld,
+  downloadIslandMapBundle,
   ensureTreeLibraryReady,
   FoliageContactActor,
+  generateIslandNavmesh,
+  getActiveIslandLayout,
   getBiomeAt,
+  getIslandConfig,
   getTerrainHeight,
   ISLAND_RADIUS,
+  type IslandExportTarget,
+  type IslandMapConfig,
+  type IslandNavmeshGrid,
   isNearFreshWater,
   LAGOON_CENTER,
   NEST_SPAWN_POS,
   PropImpactEvent,
   RIDGE_CENTER,
+  setIslandConfig,
   WATER_LEVEL,
   WorldEnvironment,
   ZoneLoadResult,
@@ -112,6 +122,7 @@ import {
   WebGLRenderCore,
 } from '../webglCore';
 import { createPreloadedAudioSpecs, DinoAudioEngine } from '../audio';
+import { DinoCoopManager, type CoopEventPayload } from '../coop/coopManager';
 import {
   AssetLoadProgress,
   GameAssetManager,
@@ -287,6 +298,27 @@ export class DinoSimEngine {
   // Game & Player state
   public mode: GameMode = 'menu';
   public hatchTimer = 0;
+  public hatchTaps = 0;
+  public hatchTapsRequired = 4;
+  public hatchBounce = 0;
+  public mudBathTimer = 0;
+  public sharpenBuffTimer = 0;
+  public timeOfDay = 0.34;
+  public weather: WeatherKind = 'clear';
+  public rainIntensity = 0;
+  public weatherTimer = 95;
+  public dayNightPaused = false;
+  public navmesh!: IslandNavmeshGrid;
+  public coop!: DinoCoopManager;
+  public peacefulMode = true;
+  public isSleeping = false;
+  public sleepZzzAccum = 0;
+  public sniffTimer = 0;
+  public sniffPulseAccum = 0;
+  public sniffTargetPos: { x: number; y: number; z: number; label: string } | null = null;
+  public flowerSpeedTimer = 0;
+  public collectedWildEggs = 0;
+  public bounceCooldown = 0;
   public species: SpeciesId;
   public skinId: string;
   public growth = 0;
@@ -522,6 +554,7 @@ export class DinoSimEngine {
     this.callbacks = callbacks;
     this.assetManager = preloadedAssets ?? new GameAssetManager();
     this.progress = { ...initialProgress };
+    this.peacefulMode = initialProgress.peacefulMode ?? true;
     this.species = initialProgress.selectedSpecies;
     this.skinId = initialProgress.selectedSkin;
     this.dna = initialProgress.dna;
@@ -637,6 +670,14 @@ export class DinoSimEngine {
       initialProgress.qualityTier,
     );
     this.core.scene.add(this.world.group);
+    if (this.world.landmarks) {
+      this.navmesh = generateIslandNavmesh(
+        getIslandConfig(),
+        this.world.colliders,
+        this.world.landmarks,
+        5.0,
+      );
+    }
 
     // 3. Dedicated Pooled Combat VFX & Diablo World Systems
     this.vfx = new CombatVfxSystem();
@@ -721,6 +762,22 @@ export class DinoSimEngine {
 
     // 6. Populate ONLY core_valley ecosystem on boot; distant biome herds lazy-load on proximity
     this.spawnZoneEcosystem('core_valley');
+
+    this.coop = new DinoCoopManager({
+      scene: this.core.scene,
+      getAnisotropy: () => this.core.getActiveAnisotropy(),
+      getShadows: () => this.core.getShadowsEnabled(),
+      vfx: this.vfx,
+      audio: this.audio,
+      spawnFloatingText: (wx, wy, wz, text, kind, subtext) =>
+        this.spawnFloatingText(wx, wy, wz, text, kind ?? 'normal', subtext),
+      emitToast: (title, detail, tone) => this.emitToast(title, detail, tone ?? 'info'),
+      onStatusChange: () => {
+        if (!this.disposed) this.pushHudSnapshot();
+      },
+      onPeerEvent: (_peerId, peerName, evt) =>
+        this.handleRemoteCoopEvent(peerName, evt),
+    });
 
     this.attachEvents();
     this.registerPerfBridge();
@@ -865,6 +922,19 @@ export class DinoSimEngine {
     const code = e.code;
     this.keys.add(code);
 
+    if (this.mode === 'hatching') {
+      if (
+        code === 'Space' ||
+        code === 'Enter' ||
+        code === 'KeyE' ||
+        code === 'KeyG'
+      ) {
+        e.preventDefault();
+        this.tapHatchEgg();
+      }
+      return;
+    }
+
     if (this.mode !== 'playing') return;
     this.audio.unlock();
 
@@ -918,6 +988,10 @@ export class DinoSimEngine {
         this.toggleCameraMode();
       } else if (code === 'KeyN') {
         this.triggerNestOrEgg();
+      } else if (code === 'KeyL') {
+        this.toggleSleep();
+      } else if (code === 'KeyU') {
+        this.triggerSniffSense();
       }
       return;
     }
@@ -960,6 +1034,10 @@ export class DinoSimEngine {
       this.triggerContextualAction();
     } else if (code === 'KeyN') {
       this.triggerNestOrEgg();
+    } else if (code === 'KeyL') {
+      this.toggleSleep();
+    } else if (code === 'KeyU') {
+      this.triggerSniffSense();
     }
   };
 
@@ -1006,6 +1084,11 @@ export class DinoSimEngine {
       this.pointerDownY = e.clientY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
+
+      if (this.mode === 'hatching') {
+        this.tapHatchEgg();
+        return;
+      }
 
       if (this.mode === 'playing') {
         const shiftStand =
@@ -1345,6 +1428,460 @@ export class DinoSimEngine {
   declare public buildMinimapBlips: typeof cameraTelemetryController.buildMinimapBlips;
   declare public pushHudSnapshot: typeof cameraTelemetryController.pushHudSnapshot;
   declare public dispose: typeof cameraTelemetryController.dispose;
+
+  public getIslandMapConfig(): IslandMapConfig {
+    return getIslandConfig();
+  }
+
+  public regenerateIslandMap(config: Partial<IslandMapConfig>): IslandMapConfig {
+    const nextConfig = setIslandConfig(config);
+    const layout = getActiveIslandLayout();
+
+    this.core.scene.remove(this.world.group);
+    this.world.dispose();
+
+    this.world = buildPrehistoricWorld(
+      this.core.getGroundTexture(),
+      this.core.getShadowsEnabled(),
+      this.core.getQualityTier(),
+      nextConfig,
+    );
+    this.core.scene.add(this.world.group);
+    this.isSleeping = false;
+    this.sniffTimer = 0;
+    this.sniffTargetPos = null;
+    this.flowerSpeedTimer = 0;
+    this.collectedWildEggs = 0;
+    this.physicsWorld.setStaticColliders(this.world.colliders);
+    if (this.world.landmarks) {
+      this.navmesh = generateIslandNavmesh(
+        nextConfig,
+        this.world.colliders,
+        this.world.landmarks,
+        5.0,
+      );
+    }
+
+    const nestY = getTerrainHeight(layout.nestPos.x, layout.nestPos.z);
+    this.introNest.position.set(layout.nestPos.x, nestY, layout.nestPos.z);
+    this.introEgg.position.set(layout.nestPos.x, nestY + 0.14, layout.nestPos.z);
+
+    for (let i = 0; i < this.shrines.length; i++) {
+      const shrine = this.shrines[i];
+      const spot = layout.shrineSpots[i];
+      if (!spot) continue;
+      let sx = spot[0];
+      let sz = spot[1];
+      let sy = getTerrainHeight(sx, sz);
+      if (sy < WATER_LEVEL + 0.6) {
+        sx *= 0.85;
+        sz *= 0.85;
+        sy = Math.max(WATER_LEVEL + 0.6, getTerrainHeight(sx, sz));
+      }
+      shrine.x = sx;
+      shrine.y = sy;
+      shrine.z = sz;
+      shrine.rig.group.position.set(sx, sy, sz);
+    }
+
+    if (this.mode === 'menu' || this.mode === 'hatching') {
+      this.px = layout.nestPos.x;
+      this.pz = layout.nestPos.z;
+    }
+    const groundY = getTerrainHeight(this.px, this.pz);
+    this.py = Math.max(groundY, WATER_LEVEL + 0.25);
+    this.playerBody.x = this.px;
+    this.playerBody.y = this.py;
+    this.playerBody.z = this.pz;
+    this.playerBody.vy = 0;
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+
+    for (let i = 0; i < this.aiDinos.length; i++) {
+      const ai = this.aiDinos[i];
+      const aiGround = getTerrainHeight(ai.x, ai.z);
+      ai.y = ai.species === 'pteranodon' || ai.species === 'quetzalcoatlus'
+        ? Math.max(ai.y, aiGround + 4)
+        : Math.max(aiGround, WATER_LEVEL - 0.5);
+      ai.body.x = ai.x;
+      ai.body.y = ai.y;
+      ai.body.z = ai.z;
+      ai.body.vy = 0;
+      ai.rig.root.position.set(ai.x, ai.y, ai.z);
+    }
+
+    this.emitToast(
+      `Generated ${nextConfig.preset} map`,
+      `Seed #${nextConfig.seed} · Live terrain & landmarks rebuilt`,
+      'info',
+    );
+    this.pushHudSnapshot();
+    return nextConfig;
+  }
+
+  public async exportIslandMapBundle(
+    which: IslandExportTarget = 'all',
+  ) {
+    const cfg = getIslandConfig();
+    const stats = await downloadIslandMapBundle(cfg, which, 112);
+    this.emitToast(
+      `Exported ${which === 'all' ? '4 map assets' : which}`,
+      `Seed #${cfg.seed} (${cfg.preset}) · ${Math.round(stats.islandGlbBytes / 1024)} KB GLB`,
+      'info',
+    );
+    return stats;
+  }
+
+  public tapHatchEgg(): void {
+    if (this.mode !== 'hatching') return;
+    this.audio.unlock();
+    this.hatchTaps++;
+    this.hatchBounce = 1.0;
+    const progress01 = Math.min(1, this.hatchTaps / this.hatchTapsRequired);
+    this.audio.playEggTap(progress01);
+
+    const ex = this.introEgg.position.x;
+    const ey = this.introEgg.position.y;
+    const ez = this.introEgg.position.z;
+    this.vfx.spawnBurst({
+      x: ex,
+      y: ey + 0.45,
+      z: ez,
+      color: '#FDE68A',
+      count: 8,
+      speed: 4.2,
+    });
+
+    if (this.hatchTaps < this.hatchTapsRequired) {
+      const left = this.hatchTapsRequired - this.hatchTaps;
+      this.spawnFloatingText(ex, ey + 1.5, ez, `CRACK! (${left} left)`, 'crit');
+      this.pushHudSnapshot();
+      return;
+    }
+
+    this.introEgg.visible = false;
+    this.playerRig.root.visible = true;
+    this.mode = 'playing';
+    this.vfx.spawnBurst({
+      x: ex,
+      y: ey + 0.7,
+      z: ez,
+      color: '#F59E0B',
+      count: 20,
+      speed: 7.2,
+    });
+    this.triggerRoar();
+
+    const spec = SPECIES_CATALOG[this.species];
+    const domainHint =
+      spec.domain === 'sky'
+        ? '[Space] Takeoff / Ascend · [X] Dive / Land · Q/W/E/R Skills'
+        : spec.domain === 'aquatic'
+          ? '[X] Submerge Deep · [Space] Surface Breach · Q/W/E/R Skills'
+          : this.desktopControlScheme === 'moba_qwer'
+            ? 'Right-Click Move · Q/W/E/R Skills · D/F Spells · Tap/Drag on Mobile'
+            : 'WASD Move · 1/2/3/4 Skills · Space Dash · Q Heal';
+    this.emitToast(`Awakened as ${spec.name}`, domainHint, 'reward');
+    this.pushHudSnapshot();
+  }
+
+  public cycleTimeOfDay(): void {
+    if (this.timeOfDay < 0.22 || this.timeOfDay >= 0.84) {
+      this.timeOfDay = 0.25;
+    } else if (this.timeOfDay < 0.48) {
+      this.timeOfDay = 0.5;
+    } else if (this.timeOfDay < 0.72) {
+      this.timeOfDay = 0.75;
+    } else {
+      this.timeOfDay = 0.96;
+    }
+    this.pushHudSnapshot();
+  }
+
+  public toggleRainWeather(): void {
+    this.weather = this.weather === 'rain' ? 'clear' : 'rain';
+    this.weatherTimer = this.weather === 'rain' ? 55 : 105;
+    this.emitToast(
+      this.weather === 'rain' ? 'Tropical Rain' : 'Clear Skies',
+      this.weather === 'rain'
+        ? 'Refreshingly cool prehistoric shower across the island'
+        : 'Warm sunlight returns over the valley',
+      'info',
+    );
+    this.pushHudSnapshot();
+  }
+
+  public setPeacefulMode(enabled: boolean): void {
+    this.peacefulMode = enabled;
+    this.progress = {
+      ...this.progress,
+      peacefulMode: enabled,
+    };
+    saveProgress(this.progress);
+    if (enabled) {
+      for (const d of this.aiDinos) {
+        if (!d.isPackMate && (d.state === 'chase' || d.state === 'windup')) {
+          d.state = 'wander';
+          d.stateTimer = 4;
+        }
+      }
+    }
+    this.emitToast(
+      enabled ? 'Chế độ Bé Chơi: BẬT' : 'Chế độ Chiến Đấu: BẬT',
+      enabled
+        ? 'Khủng long quanh đảo hiền hòa, không tấn công bé.'
+        : 'Khủng long săn mồi hoang dã đã sẵn sàng thử thách!',
+      'info',
+    );
+    this.pushHudSnapshot();
+  }
+
+  public toggleSleep(): void {
+    if (this.mode !== 'playing') return;
+    if (this.inWater || this.isFlying) {
+      this.emitToast(
+        'Lên bờ để nghỉ ngơi',
+        'Hãy đáp xuống đất khô ráo trước khi nằm ngủ nhé.',
+        'info',
+      );
+      return;
+    }
+    this.isSleeping = !this.isSleeping;
+    if (this.isSleeping) {
+      this.clearAutoChase();
+      this.sleepZzzAccum = 0;
+      this.playerBody.vx = 0;
+      this.playerBody.vz = 0;
+      this.audio.playChime('quest');
+      this.spawnFloatingText(this.px, this.py + 2.2, this.pz, 'Zzz...', 'heal');
+      this.emitToast(
+        'Ngủ nghỉ dưỡng sức',
+        'Bé khủng long đang cuộn tròn ngủ ngon để hồi máu & thể lực.',
+        'info',
+      );
+    } else {
+      this.spawnFloatingText(this.px, this.py + 2.1, this.pz, 'Dậy rồi!', 'normal');
+    }
+    this.pushHudSnapshot();
+  }
+
+  public triggerSniffSense(): void {
+    if (this.mode !== 'playing') return;
+    this.audio.unlock();
+    if (this.isSleeping) {
+      this.isSleeping = false;
+    }
+
+    let bestDist = Infinity;
+    let bestTarget: { x: number; y: number; z: number; label: string } | null = null;
+
+    const wildEggs = this.world.wildEggs ?? [];
+    for (const egg of wildEggs) {
+      if (egg.collected) continue;
+      const d = Math.hypot(egg.x - this.px, egg.z - this.pz);
+      if (d < bestDist) {
+        bestDist = d;
+        bestTarget = {
+          x: egg.x,
+          y: egg.y + 0.9,
+          z: egg.z,
+          label: `Trứng bí mật (${Math.round(d)}m)`,
+        };
+      }
+    }
+
+    if (!bestTarget) {
+      for (const fn of this.world.exoticFoodNodes ?? []) {
+        if (!fn.available) continue;
+        const d = Math.hypot(fn.x - this.px, fn.z - this.pz);
+        if (d < bestDist) {
+          bestDist = d;
+          bestTarget = {
+            x: fn.x,
+            y: fn.y + 0.8,
+            z: fn.z,
+            label: `${fn.label} (${Math.round(d)}m)`,
+          };
+        }
+      }
+    }
+
+    if (!bestTarget) {
+      const trees = this.world.bananaTreeNodes ?? [];
+      for (const tree of trees) {
+        if (!tree.hasFruit) continue;
+        const d = Math.hypot(tree.x - this.px, tree.z - this.pz);
+        if (d < bestDist) {
+          bestDist = d;
+          bestTarget = {
+            x: tree.x,
+            y: tree.y + 1.8,
+            z: tree.z,
+            label: `Cây chuối chín (${Math.round(d)}m)`,
+          };
+        }
+      }
+    }
+
+    if (!bestTarget) {
+      for (const node of this.world.berryNodes) {
+        if (!node.available) continue;
+        const d = Math.hypot(node.x - this.px, node.z - this.pz);
+        if (d < bestDist) {
+          bestDist = d;
+          bestTarget = {
+            x: node.x,
+            y: node.y + 0.7,
+            z: node.z,
+            label: `Bụi quả ngọt (${Math.round(d)}m)`,
+          };
+        }
+      }
+    }
+
+    if (!bestTarget) {
+      const rocks = this.world.secretRocks ?? [];
+      for (const rock of rocks) {
+        if (rock.broken || rock.hitsRemaining <= 0) continue;
+        const d = Math.hypot(rock.x - this.px, rock.z - this.pz);
+        if (d < bestDist) {
+          bestDist = d;
+          bestTarget = {
+            x: rock.x,
+            y: rock.y + 1.1,
+            z: rock.z,
+            label: `Đá kho báu (${Math.round(d)}m)`,
+          };
+        }
+      }
+    }
+
+    this.audio.playSniff();
+    this.sniffTimer = 7.0;
+    this.sniffPulseAccum = 0;
+    this.sniffTargetPos = bestTarget;
+
+    if (bestTarget) {
+      this.spawnFloatingText(
+        this.px,
+        this.py + 2.3,
+        this.pz,
+        `Đánh hơi: ${bestTarget.label}`,
+        'dna',
+      );
+      this.emitToast(
+        'Đánh hơi dẫn đường',
+        `Đi theo vệt sáng vàng để tới ${bestTarget.label}`,
+        'info',
+      );
+    } else {
+      this.emitToast(
+        'Đánh hơi hoàn tất',
+        'Bạn đã tìm hết trứng bí mật quanh đảo rồi!',
+        'reward',
+      );
+    }
+    this.pushHudSnapshot();
+  }
+
+  public joinCoopRoom(
+    roomCode: string,
+    playerName: string,
+    mode: CoopTransportMode = 'auto',
+  ): Promise<void> {
+    return this.coop.joinRoom(roomCode, playerName, mode);
+  }
+
+  public leaveCoopRoom(): void {
+    this.coop.leaveRoom(false);
+  }
+
+  public sendCoopEmote(text: string): void {
+    this.coop.broadcastEvent({ kind: 'emote', text });
+    this.spawnFloatingText(this.px, this.py + 2.5, this.pz, text, 'dna');
+  }
+
+  public teleportToCoopFriend(): void {
+    if (this.mode !== 'playing') {
+      this.startHatchAndPlay();
+    }
+    const friend = this.coop.getFirstPeerPosition();
+    if (!friend) {
+      this.emitToast(
+        'Chưa có bạn trong phòng',
+        'Hãy đợi bạn bè vào phòng cùng mã rồi thử lại nhé.',
+        'info',
+      );
+      return;
+    }
+    const tx = THREE.MathUtils.clamp(friend.x + 4.5, -ISLAND_RADIUS + 6, ISLAND_RADIUS - 6);
+    const tz = THREE.MathUtils.clamp(friend.z + 4.5, -ISLAND_RADIUS + 6, ISLAND_RADIUS - 6);
+    const ty = Math.max(WATER_LEVEL + 0.35, getTerrainHeight(tx, tz));
+    this.px = tx;
+    this.py = ty;
+    this.pz = tz;
+    this.playerBody.x = tx;
+    this.playerBody.y = ty;
+    this.playerBody.z = tz;
+    this.playerBody.vx = 0;
+    this.playerBody.vy = 0;
+    this.playerBody.vz = 0;
+    this.playerRig.root.position.set(tx, ty, tz);
+    this.vfx.spawnBurst({
+      x: tx,
+      y: ty + 1.0,
+      z: tz,
+      color: '#38BDF8',
+      secondaryColor: '#FDE047',
+      count: 16,
+      speed: 5.5,
+    });
+    this.emitToast('Đã dịch chuyển!', `Bé đang đứng cạnh ${friend.name}.`, 'reward');
+    this.pushHudSnapshot();
+  }
+
+  private handleRemoteCoopEvent(peerName: string, evt: CoopEventPayload): void {
+    if (evt.kind === 'egg_found') {
+      const egg = this.world.wildEggs?.[evt.eggIndex];
+      if (egg && !egg.collected) {
+        egg.collected = true;
+        if (egg.mesh) egg.mesh.visible = false;
+        this.collectedWildEggs = (this.world.wildEggs ?? []).filter((e) => e.collected).length;
+        this.addDna(20);
+        this.audio.playWildEggFound();
+        this.emitToast(
+          `${peerName} đã tìm thấy Trứng Bí Mật!`,
+          `Cả hai cùng được thưởng +20 DNA (${this.collectedWildEggs}/${this.world.wildEggs?.length ?? 5}).`,
+          'reward',
+        );
+        this.pushHudSnapshot();
+      }
+    } else if (evt.kind === 'tree_shake') {
+      const tree = this.world.bananaTreeNodes?.[evt.treeIndex];
+      if (tree && tree.hasFruit) {
+        tree.hasFruit = false;
+        tree.regrowTimer = 35;
+        tree.shakeTimer = 1.0;
+        if (tree.fruitMesh) tree.fruitMesh.visible = false;
+        const bx = tree.x + 2.0;
+        const bz = tree.z + 1.5;
+        const by = Math.max(WATER_LEVEL + 0.15, getTerrainHeight(bx, bz) + 0.15);
+        this.world.spawnDroppedBanana?.(bx, by, bz);
+        this.audio.playTreeShake();
+      }
+    } else if (evt.kind === 'rock_break') {
+      const rock = this.world.secretRocks?.[evt.rockIndex];
+      if (rock && !rock.broken) {
+        rock.hitsRemaining = 0;
+        rock.broken = true;
+        if (rock.mesh) rock.mesh.visible = false;
+        if (rock.collider) rock.collider.disabled = true;
+        this.addDna(15);
+        this.audio.playRockSmash();
+        this.emitToast(`${peerName} đã đập vỡ đá kho báu!`, '+15 DNA thưởng chung!', 'reward');
+        this.pushHudSnapshot();
+      }
+    }
+  }
 }
 
 Object.assign(

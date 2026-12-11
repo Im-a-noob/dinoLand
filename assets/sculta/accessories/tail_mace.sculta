@@ -1,0 +1,18 @@
+# Spiked Tail Mace - Parametric CAD Accessory (Mounted on tailTipPivot)
+# Sliders: mace_radius, spike_len, spike_count, ring_width
+
+mace_radius = 1.0
+spike_len = 1.0
+spike_count = 6
+ring_width = 1.0
+
+# Heavy octagonal mace collar with beveled flange rings
+_core = cyl(0.18 * mace_radius, 0.34 * ring_width, segs=10) | bevel("top_rim", 0.025) | bevel("bottom_rim", 0.025) | rot(90, 0, 0)
+_flange_F = pipe(0.22 * mace_radius, 0.14 * mace_radius, 0.06 * ring_width, segs=10) | bevel("outer_rim", 0.012) | rot(90, 0, 0) | move(0, -0.14 * ring_width, 0)
+_flange_B = pipe(0.22 * mace_radius, 0.14 * mace_radius, 0.06 * ring_width, segs=10) | bevel("outer_rim", 0.012) | rot(90, 0, 0) | move(0, 0.14 * ring_width, 0)
+
+mace_collar = _core | add(_flange_F) | add(_flange_B) | smooth(22) | mat("forged_iron", color=(0.22, 0.24, 0.28), metallic=0.85, roughness=0.34)
+
+# Radial forged steel spikes (pointing outward along +Z, arrayed around Y tail axis)
+_spike = cone(0.055 * mace_radius, 0.005, 0.24 * spike_len, segs=6) | move(0, 0, 0.16 * mace_radius + 0.10 * spike_len)
+mace_spikes = _spike | radial(spike_count, r=0, axis=y) | smooth(18) | mat("spike_steel", color=(0.76, 0.78, 0.82), metallic=0.90, roughness=0.22)

@@ -1,341 +1,148 @@
 import * as THREE from 'three';
 import type { BiomeZoneId, BiomeZoneStatus, QualityTier } from '../types';
 import {
-  type BerryNode,
-  type DynamicTreeState,
-  type FoliageContactActor,
-  ISLAND_SIZE,
-  type PropImpactEvent,
-  type PropPlacement,
-  RIDGE_CENTER,
-  WATER_LEVEL,
-  type WaterWaveRipple,
-  type WorldCollider,
-  type WorldEnvironment,
-  type ZoneEvictResult,
-  type ZoneLoadResult,
-  type ZoneManifest,
-  type ZoneRuntimeState,
-} from './terrainTypes';
-import { getTerrainHeight, hash2 } from './heightfield';
-import { buildIslandZoneManifests, ZONE_ORDER } from './zoneManifests';
+  getActiveIslandLayout,
+  getIslandConfig,
+  setIslandConfig,
+} from './heightfield';
+import {
+  buildIslandLandmarksGroup,
+  computeIslandLandmarks,
+  updateExoticFoodNode,
+} from './landmarkBuilder';
+import { buildTerrainGeometryData } from './mapGenerator';
 import { createSharedWorldPropAssets } from './propGeometries';
+import {
+  BerryNode,
+  FoliageContactActor,
+  ISLAND_SIZE,
+  IslandMapConfig,
+  PropImpactEvent,
+  PropPlacement,
+  DynamicTreeState,
+  WATER_LEVEL,
+  WaterWaveRipple,
+  WorldCollider,
+  WorldEnvironment,
+  ZoneEvictResult,
+  ZoneLoadResult,
+  ZoneRuntimeState,
+} from './terrainTypes';
 import {
   createCinematicWaterMaterial,
   createPrehistoricTerrainMaterial,
 } from './worldMaterials';
-import {
-  stoneLanternTarget,
-  waterfallCascadeTarget,
-  wisteriaArborTarget,
-} from '../inspector/botanicalTargets';
-import type { TargetInstance } from '../inspector/types';
+import { buildIslandZoneManifests, ZONE_ORDER } from './zoneManifests';
 
+/**
+ * Builds the Prehistoric Island 3D World Environment:
+ * - Sculpted heightfield island with vertex-colored elevation/slope biomes
+ * - Stylized Dino Simulator-inspired landmarks (plateau, waterfall, mudpools, bridge, bone yards, arches)
+ * - Animated lagoon & ocean water with dynamic ripple injection
+ * - Proximity-streamed biome zones (conifers, palms, ferns, basalt monoliths, boulders, berry bushes)
+ * - Interactive tree sway, felling, and fern trampling physics
+ */
 export function buildPrehistoricWorld(
-  initialGroundTexture: THREE.CanvasTexture,
-  initialShadowsEnabled: boolean,
+  groundTex: THREE.CanvasTexture,
+  shadowsEnabled: boolean,
   qualityTier: QualityTier = 'balanced',
+  mapConfig?: IslandMapConfig,
 ): WorldEnvironment {
+  if (mapConfig) {
+    setIslandConfig(mapConfig);
+  }
+  const activeMapConfig = getIslandConfig();
+  const layout = getActiveIslandLayout();
+
   const group = new THREE.Group();
+  group.name = 'prehistoric_island_world';
+
   const disposables: Array<{ dispose: () => void }> = [];
-  const colliders: WorldCollider[] = [];
-  const berryNodes: BerryNode[] = [];
-  let shadowsEnabled = initialShadowsEnabled;
-  const waterRipples: WaterWaveRipple[] = Array.from({ length: 18 }, () => ({
+
+  // 1. Heightfield Terrain Mesh (shared single source of truth with GLB map exporter)
+  const segs = qualityTier === 'ultra' ? 200 : qualityTier === 'balanced' ? 168 : 120;
+  const { terrainGeometry: terrainGeo, shadowGeometry } = buildTerrainGeometryData(
+    activeMapConfig,
+    segs,
+  );
+  shadowGeometry.dispose();
+  disposables.push(terrainGeo);
+
+  groundTex.wrapS = THREE.RepeatWrapping;
+  groundTex.wrapT = THREE.RepeatWrapping;
+  groundTex.repeat.set(44, 44);
+
+  const terrainMat = createPrehistoricTerrainMaterial(
+    groundTex,
+    disposables,
+    qualityTier,
+    {
+      nestX: layout.nestPos.x,
+      nestZ: layout.nestPos.z,
+      lagoonX: layout.lagoonCenter.x,
+      lagoonZ: layout.lagoonCenter.z,
+      ridgeX: layout.ridgeCenter.x,
+      ridgeZ: layout.ridgeCenter.z,
+      shrineX: layout.shrineSpots[0]?.[0] ?? 24,
+      shrineZ: layout.shrineSpots[0]?.[1] ?? 21,
+      mud0X: layout.mudpools[0]?.x ?? -2,
+      mud0Z: layout.mudpools[0]?.z ?? 30,
+      mud1X: layout.mudpools[1]?.x ?? -28,
+      mud1Z: layout.mudpools[1]?.z ?? -2,
+    },
+  );
+  disposables.push(terrainMat);
+
+  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  terrainMesh.name = 'island_terrain_mesh';
+  terrainMesh.receiveShadow = true;
+  terrainMesh.castShadow = false;
+  group.add(terrainMesh);
+
+  // 1b. Prehistoric Landmarks (Waterfall, Mudpools, Timber Bridge, Bone Yards, Passage Arch, Exotic Flora)
+  const landmarks = computeIslandLandmarks(activeMapConfig);
+  const landmarksBundle = buildIslandLandmarksGroup(
+    landmarks,
+    shadowsEnabled,
+    disposables,
+  );
+  group.add(landmarksBundle.group);
+
+  // 2. Animated Prehistoric Ocean & Lagoon Water
+  const ripples: WaterWaveRipple[] = Array.from({ length: 6 }, () => ({
     x: 0,
     z: 0,
     age: 0,
-    maxAge: 1.8,
+    maxAge: 1.5,
     amplitude: 0,
-    maxRadius: 9,
+    maxRadius: 6,
     active: false,
   }));
-  let nextRippleSlot = 0;
-
-  const segs = 112;
-  const terrainGeo = new THREE.PlaneGeometry(ISLAND_SIZE, ISLAND_SIZE, segs, segs);
-  terrainGeo.rotateX(-Math.PI / 2);
-
-  const pos = terrainGeo.attributes.position;
-  const colors = new Uint8Array(pos.count * 3);
-  const cSand = new THREE.Color('#D4BC88');
-  const cWetSand = new THREE.Color('#9F8A61');
-  const cGrass = new THREE.Color('#5E8F50');
-  const cLush = new THREE.Color('#42703C');
-  const cRock = new THREE.Color('#596066');
-  const cBasalt = new THREE.Color('#3F454C');
-  const cTemp = new THREE.Color();
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    const y = getTerrainHeight(x, z);
-    pos.setY(i, y);
-  }
-  terrainGeo.computeVertexNormals();
-  const normAttr = terrainGeo.attributes.normal;
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    const y = pos.getY(i);
-    const slopeNy = normAttr.getY(i);
-
-    const ridgeDist = Math.hypot(x - RIDGE_CENTER.x, z - RIDGE_CENTER.z);
-    const grain =
-      (hash2(Math.floor(x * 0.5), Math.floor(z * 0.5)) - 0.5) * 0.06;
-
-    if (y < -0.25) {
-      cTemp.copy(cWetSand);
-    } else if (y < 1.15) {
-      const t = THREE.MathUtils.clamp((y + 0.25) / 1.4, 0, 1);
-      cTemp.copy(cWetSand).lerp(cSand, t);
-    } else if (ridgeDist < 34 && y > 4.6) {
-      const t = THREE.MathUtils.clamp((y - 4.6) / 6.5, 0, 1);
-      cTemp.copy(cRock).lerp(cBasalt, t);
-    } else if (y > 6.5) {
-      const t = THREE.MathUtils.clamp((y - 6.5) / 4.0, 0, 1);
-      cTemp.copy(cLush).lerp(cRock, t);
-    } else {
-      const t = THREE.MathUtils.clamp((y - 1.15) / 3.4, 0, 1);
-      cTemp.copy(cSand).lerp(cGrass, Math.min(1, t * 1.45));
-      if (t > 0.55) {
-        cTemp.lerp(cLush, (t - 0.55) * 0.9);
-      }
-    }
-
-    if (slopeNy < 0.87 && y > 0.8) {
-      const cliffT = THREE.MathUtils.clamp((0.87 - slopeNy) / 0.22, 0, 1);
-      cTemp.lerp(ridgeDist < 42 ? cBasalt : cRock, cliffT * 0.78);
-    }
-
-    cTemp.offsetHSL(0, 0, grain);
-    colors[i * 3] = Math.max(0, Math.min(255, Math.round(cTemp.r * 255)));
-    colors[i * 3 + 1] = Math.max(0, Math.min(255, Math.round(cTemp.g * 255)));
-    colors[i * 3 + 2] = Math.max(0, Math.min(255, Math.round(cTemp.b * 255)));
-  }
-
-  terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
-
-  const terrainMat = createPrehistoricTerrainMaterial(
-    initialGroundTexture,
-    disposables,
-    qualityTier,
-  );
-
-  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
-  terrainMesh.receiveShadow = shadowsEnabled;
-  group.add(terrainMesh);
-  disposables.push(terrainGeo, terrainMat);
-
-  // GPU shader displaces waves & splash ripples in vertex shader — zero per-frame CPU buffer uploads
-  const waterSegs = qualityTier === 'lite' ? 40 : 64;
-  const waterGeo = new THREE.PlaneGeometry(580, 580, waterSegs, waterSegs);
-  waterGeo.rotateX(-Math.PI / 2);
   const waterBundle = createCinematicWaterMaterial(disposables, qualityTier);
-  const waterMat = waterBundle.material;
-  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+  const waterGeo = new THREE.PlaneGeometry(ISLAND_SIZE * 1.8, ISLAND_SIZE * 1.8, 64, 64);
+  waterGeo.rotateX(-Math.PI / 2);
+  const waterMesh = new THREE.Mesh(waterGeo, waterBundle.material);
   waterMesh.position.y = WATER_LEVEL;
-  waterMesh.receiveShadow = shadowsEnabled;
+  waterMesh.name = 'prehistoric_ocean_water';
+  waterMesh.receiveShadow = true;
   group.add(waterMesh);
-  disposables.push(waterGeo, waterMat);
+  disposables.push(waterGeo, waterBundle.material);
 
-  // ============================================================================
-  // WABI-SABI & SAKUTEIKI SANCTUARY LANDMARKS (7-LAW INSPECTED WORLD ARCHITECTURE)
-  // ============================================================================
-  const sanctuaryGroup = new THREE.Group();
-  sanctuaryGroup.name = 'wabi_sabi_sanctuary_landmarks';
-  group.add(sanctuaryGroup);
-  const sanctuaryInstances: TargetInstance[] = [];
+  // 3. Zone Manifests & Prop Assets
+  const manifests = buildIslandZoneManifests(activeMapConfig.seed);
+  const propAssets = createSharedWorldPropAssets(disposables, qualityTier);
 
-  const sanctuaryPlacements: Array<{
-    target: typeof wisteriaArborTarget;
-    variant: string;
-    x: number;
-    z: number;
-    scale: number;
-    rotY: number;
-    colliderRadius: number;
-    colliderKind: WorldCollider['kind'];
-  }> = [
-    {
-      target: wisteriaArborTarget,
-      variant: 'noda_violet',
-      x: 24.5,
-      z: 16.5,
-      scale: 1.55,
-      rotY: 0.42,
-      colliderRadius: 1.85,
-      colliderKind: 'monolith',
-    },
-    {
-      target: wisteriaArborTarget,
-      variant: 'white_alba',
-      x: -2.5,
-      z: 22.0,
-      scale: 1.48,
-      rotY: -0.68,
-      colliderRadius: 1.75,
-      colliderKind: 'monolith',
-    },
-    {
-      target: stoneLanternTarget,
-      variant: 'kasuga',
-      x: 21.0,
-      z: 12.8,
-      scale: 1.65,
-      rotY: 0.3,
-      colliderRadius: 0.85,
-      colliderKind: 'rock',
-    },
-    {
-      target: stoneLanternTarget,
-      variant: 'yukimi',
-      x: 11.5,
-      z: 18.2,
-      scale: 1.58,
-      rotY: -0.5,
-      colliderRadius: 0.95,
-      colliderKind: 'rock',
-    },
-    {
-      target: stoneLanternTarget,
-      variant: 'kasuga',
-      x: -5.8,
-      z: 19.2,
-      scale: 1.6,
-      rotY: 0.8,
-      colliderRadius: 0.85,
-      colliderKind: 'rock',
-    },
-    {
-      target: stoneLanternTarget,
-      variant: 'yukimi',
-      x: -18.5,
-      z: 3.5,
-      scale: 1.55,
-      rotY: 1.2,
-      colliderRadius: 0.95,
-      colliderKind: 'rock',
-    },
-    {
-      target: waterfallCascadeTarget,
-      variant: 'taki_gumi',
-      x: -5.5,
-      z: 4.5,
-      scale: 1.75,
-      rotY: -0.85,
-      colliderRadius: 1.95,
-      colliderKind: 'rock',
-    },
-    {
-      target: waterfallCascadeTarget,
-      variant: 'gogan_cairn',
-      x: 28.0,
-      z: 9.5,
-      scale: 1.65,
-      rotY: 0.55,
-      colliderRadius: 1.75,
-      colliderKind: 'rock',
-    },
-    {
-      target: waterfallCascadeTarget,
-      variant: 'taki_gumi',
-      x: -22.5,
-      z: 18.5,
-      scale: 1.7,
-      rotY: 1.35,
-      colliderRadius: 1.9,
-      colliderKind: 'rock',
-    },
-  ];
+  const berryNodes: BerryNode[] = [];
+  const activeColliders: WorldCollider[] = [];
+  const zones = new Map<BiomeZoneId, ZoneRuntimeState>();
 
-  const aniso = qualityTier === 'ultra' ? 8 : 4;
-  sanctuaryPlacements.forEach((sp, idx) => {
-    if (!sp.target.create) return;
-    const inst = sp.target.create(sp.variant, aniso, shadowsEnabled);
-    const groundY = Math.max(WATER_LEVEL + 0.05, getTerrainHeight(sp.x, sp.z));
-    // Law 4: Seat flush with minor organic embed (-0.03m) so stone bases anchor into terrain slope
-    inst.group.position.set(sp.x, groundY - 0.03, sp.z);
-    inst.group.rotation.y = sp.rotY;
-    inst.group.scale.setScalar(sp.scale);
-    sanctuaryGroup.add(inst.group);
-    sanctuaryInstances.push(inst);
-    disposables.push({ dispose: () => inst.dispose() });
-
-    colliders.push({
-      x: sp.x,
-      y: groundY,
-      z: sp.z,
-      radius: sp.colliderRadius,
-      kind: sp.colliderKind,
-      zoneId: ZONE_ORDER[0],
-      propIndex: 9000 + idx,
-    });
-  });
-
-  const manifests = buildIslandZoneManifests();
-  const {
-    trunkGeo,
-    trunkMat,
-    canopyGeo,
-    canopyMat,
-    canopyDepthMat,
-    broadleafTrunkGeo,
-    broadleafTrunkMat,
-    broadleafCanopyGeo,
-    broadleafCanopyMat,
-    broadleafCanopyDepthMat,
-    palmTrunkGeo,
-    palmTrunkMat,
-    palmCrownGeo,
-    palmCrownMat,
-    palmCrownDepthMat,
-    fernGeo,
-    fernMat,
-    rockGeos,
-    rockMat,
-    monolithGeo,
-    monolithMat,
-    magmaCrackGeo,
-    magmaCrackMat,
-    bushGeo,
-    bushMat,
-    fruitGeo,
-    fruitMat,
-    updatePropShaders,
-  } = createSharedWorldPropAssets(disposables, qualityTier);
-
-  const dummy = new THREE.Object3D();
-  const color = new THREE.Color();
-
-  const updateBerryInstance = (node: BerryNode) => {
-    if (!node.bushMesh || !node.fruitMesh) return;
-    dummy.position.set(node.x, node.y - 0.08, node.z);
-    dummy.rotation.set(0, node.rotY, 0);
-    const bushScale = node.available ? node.baseScale : node.baseScale * 0.55;
-    dummy.scale.setScalar(bushScale);
-    dummy.updateMatrix();
-    node.bushMesh.setMatrixAt(node.index, dummy.matrix);
-    node.bushMesh.instanceMatrix.needsUpdate = true;
-
-    const fruitScale = node.available ? node.baseScale : 0.001;
-    dummy.scale.setScalar(fruitScale);
-    dummy.updateMatrix();
-    node.fruitMesh.setMatrixAt(node.index, dummy.matrix);
-    node.fruitMesh.instanceMatrix.needsUpdate = true;
-  };
-
-  const zones: Record<BiomeZoneId, ZoneRuntimeState> = {} as Record<
-    BiomeZoneId,
-    ZoneRuntimeState
-  >;
-  ZONE_ORDER.forEach((id) => {
-    zones[id] = {
-      manifest: manifests[id],
+  for (const zId of ZONE_ORDER) {
+    const manifest = manifests[zId];
+    zones.set(zId, {
+      manifest,
       state: 'unloaded',
-      loadTimeMs: 0,
       pinnedByUser: false,
+      loadTimeMs: 0,
       group: null,
       ownedMeshes: [],
       shadowCasters: [],
@@ -343,1196 +150,638 @@ export function buildPrehistoricWorld(
       loadPromise: null,
       coniferTrunksMesh: null,
       coniferCanopyMesh: null,
-      coniferPlacements: [],
-      coniferStates: [],
+      coniferPlacements: manifest.conifers,
+      coniferStates: manifest.conifers.map((p, idx) => ({
+        tiltX: 0,
+        tiltZ: 0,
+        velX: 0,
+        velZ: 0,
+        felled: false,
+        fallAngle: 0,
+        fallVel: 0,
+        fallDirX: 1,
+        fallDirZ: 0,
+        regrowTimer: 0,
+        dirty: false,
+        collider:
+          manifest.colliders.find(
+            (c) =>
+              c.kind === 'conifer' &&
+              c.propIndex === idx &&
+              Math.hypot(c.x - p.x, c.z - p.z) < 0.1,
+          ) ?? {
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            radius: 0.78 * p.scale,
+            kind: 'conifer',
+            zoneId: zId,
+            propIndex: idx,
+            disabled: false,
+          },
+      })),
       broadleafTrunksMesh: null,
       broadleafCanopyMesh: null,
-      broadleafPlacements: [],
-      broadleafStates: [],
+      broadleafPlacements: manifest.broadleafs,
+      broadleafStates: manifest.broadleafs.map((p, idx) => ({
+        tiltX: 0,
+        tiltZ: 0,
+        velX: 0,
+        velZ: 0,
+        felled: false,
+        fallAngle: 0,
+        fallVel: 0,
+        fallDirX: 1,
+        fallDirZ: 0,
+        regrowTimer: 0,
+        dirty: false,
+        collider:
+          manifest.colliders.find(
+            (c) =>
+              c.kind === 'conifer' &&
+              c.propIndex === idx &&
+              Math.hypot(c.x - p.x, c.z - p.z) < 0.1,
+          ) ?? {
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            radius: 0.82 * p.scale,
+            kind: 'conifer',
+            zoneId: zId,
+            propIndex: idx,
+            disabled: false,
+          },
+      })),
       palmTrunksMesh: null,
       palmCrownsMesh: null,
-      palmStates: [],
+      palmStates: manifest.palms.map((p, idx) => ({
+        tiltX: 0,
+        tiltZ: 0,
+        velX: 0,
+        velZ: 0,
+        felled: false,
+        fallAngle: 0,
+        fallVel: 0,
+        fallDirX: 1,
+        fallDirZ: 0,
+        regrowTimer: 0,
+        dirty: false,
+        collider:
+          manifest.colliders.find((c) => c.kind === 'palm' && c.propIndex === idx) ?? {
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            radius: 0.68 * p.scale,
+            kind: 'palm',
+            zoneId: zId,
+            propIndex: idx,
+            disabled: false,
+          },
+      })),
       fernMesh: null,
-      fernStates: [],
-    };
-  });
+      fernStates: manifest.ferns.map(() => ({
+        tiltX: 0,
+        tiltZ: 0,
+        velX: 0,
+        velZ: 0,
+        squash: 0,
+        dirty: false,
+      })),
+    });
 
-  const getManifestPropCount = (m: ZoneManifest) =>
-    m.conifers.length +
-    m.palms.length +
-    m.ferns.length +
-    m.rocks.length +
-    m.monoliths.length +
-    m.berries.length;
+    for (const b of manifest.berries) {
+      berryNodes.push({
+        index: berryNodes.length,
+        zoneId: zId,
+        x: b.x,
+        y: b.y,
+        z: b.z,
+        baseScale: b.baseScale,
+        rotY: b.rotY,
+        available: true,
+        regrowTimer: 0,
+      });
+    }
+  }
 
-  const hydrateZoneSync = (zoneId: BiomeZoneId): ZoneLoadResult => {
-    const z = zones[zoneId];
-    const m = z.manifest;
-    const t0 = performance.now();
-    if (typeof performance !== 'undefined' && performance.mark) {
-      performance.mark(`dino-zone-start:${zoneId}`);
+  let currentShadows = shadowsEnabled;
+  const dummy = new THREE.Object3D();
+
+  const rebuildActiveColliders = () => {
+    activeColliders.length = 0;
+    for (const lc of landmarksBundle.colliders) {
+      activeColliders.push(lc);
+    }
+    zones.forEach((zr) => {
+      if (zr.state === 'loaded') {
+        for (const c of zr.manifest.colliders) {
+          activeColliders.push(c);
+        }
+      }
+    });
+  };
+
+  const makeInstanced = (
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    placements: PropPlacement[],
+    castShadow: boolean,
+    receiveShadow: boolean,
+    customDepth?: THREE.Material,
+  ): THREE.InstancedMesh | null => {
+    if (placements.length === 0) return null;
+    const im = new THREE.InstancedMesh(geo, mat, placements.length);
+    im.castShadow = castShadow && currentShadows;
+    im.receiveShadow = receiveShadow;
+    if (customDepth) im.customDepthMaterial = customDepth;
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(0, p.rot, 0);
+      dummy.scale.setScalar(p.scale);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    return im;
+  };
+
+  const loadZone = async (
+    zoneId: BiomeZoneId,
+    pinByUser = false,
+  ): Promise<ZoneLoadResult> => {
+    const zr = zones.get(zoneId);
+    if (!zr) {
+      return { zoneId, loadedNow: false, loadTimeMs: 0, propCount: 0 };
+    }
+    if (pinByUser) zr.pinnedByUser = true;
+    if (zr.state === 'loaded') {
+      return {
+        zoneId,
+        loadedNow: false,
+        loadTimeMs: zr.loadTimeMs,
+        propCount:
+          zr.manifest.conifers.length +
+          zr.manifest.broadleafs.length +
+          zr.manifest.palms.length +
+          zr.manifest.ferns.length +
+          zr.manifest.grassTufts.length +
+          zr.manifest.rocks.length,
+      };
     }
 
-    // Reset per-zone runtime collections cleanly so re-hydrating an evicted zone never duplicates state
-    z.ownedMeshes.length = 0;
-    z.shadowCasters.length = 0;
-    z.shadowReceivers.length = 0;
-    z.coniferPlacements.length = 0;
-    z.coniferStates.length = 0;
-    z.broadleafPlacements.length = 0;
-    z.broadleafStates.length = 0;
-    z.palmStates.length = 0;
-    z.fernStates.length = 0;
-    z.coniferTrunksMesh = null;
-    z.coniferCanopyMesh = null;
-    z.broadleafTrunksMesh = null;
-    z.broadleafCanopyMesh = null;
-    z.palmTrunksMesh = null;
-    z.palmCrownsMesh = null;
-    z.fernMesh = null;
-
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const zGroup = new THREE.Group();
     zGroup.name = `biome_zone_${zoneId}`;
 
-    const findTreeCollider = (
-      kind: 'conifer' | 'palm',
-      idx: number,
-    ): WorldCollider => {
-      for (let i = 0; i < m.colliders.length; i++) {
-        const c = m.colliders[i];
-        if (c.kind === kind && c.propIndex === idx) return c;
-      }
-      const p = kind === 'conifer' ? m.conifers[idx] : m.palms[idx];
-      return {
-        x: p.x,
-        y: p.y,
-        z: p.z,
-        radius: 0.72 * p.scale,
-        kind,
-        zoneId,
-        propIndex: idx,
-        disabled: false,
-      };
+    const { manifest } = zr;
+    const owned: THREE.InstancedMesh[] = [];
+    const casters: THREE.InstancedMesh[] = [];
+    const receivers: THREE.InstancedMesh[] = [];
+
+    const addIm = (im: THREE.InstancedMesh | null, cast: boolean, rec: boolean) => {
+      if (!im) return;
+      zGroup.add(im);
+      owned.push(im);
+      if (cast) casters.push(im);
+      if (rec) receivers.push(im);
     };
 
-    if (m.conifers.length > 0) {
-      // Partition forest trees deterministically into Ancient Pines & Gnarled Broadleaf Oaks
-      const pineItems: Array<{ p: PropPlacement; origIdx: number }> = [];
-      const oakItems: Array<{ p: PropPlacement; origIdx: number }> = [];
-      m.conifers.forEach((p, origIdx) => {
-        const pick = hash2(p.x * 0.37 + origIdx * 1.13, p.z * 0.37);
-        // Highlands favor conifers slightly; lush valleys & bluffs mix broadleaf oaks generously
-        const oakChance = p.y > 6.2 ? 0.28 : 0.44;
-        if (pick < oakChance) {
-          oakItems.push({ p, origIdx });
-        } else {
-          pineItems.push({ p, origIdx });
-        }
-      });
+    const conTrunks = makeInstanced(propAssets.trunkGeo, propAssets.trunkMat, manifest.conifers, true, true);
+    const conCanopy = makeInstanced(propAssets.canopyGeo, propAssets.canopyMat, manifest.conifers, true, true, propAssets.canopyDepthMat);
+    zr.coniferTrunksMesh = conTrunks;
+    zr.coniferCanopyMesh = conCanopy;
+    addIm(conTrunks, true, true);
+    addIm(conCanopy, true, true);
 
-      if (pineItems.length > 0) {
-        const cTrunks = new THREE.InstancedMesh(
-          trunkGeo,
-          trunkMat,
-          pineItems.length,
-        );
-        const cCanopy = new THREE.InstancedMesh(
-          canopyGeo,
-          canopyMat,
-          pineItems.length,
-        );
-        pineItems.forEach(({ p, origIdx }, i) => {
-          dummy.position.set(p.x, p.y - 0.15, p.z);
-          dummy.rotation.set(0, p.rot, 0);
-          dummy.scale.set(
-            p.scale,
-            p.scale * (0.92 + (i % 5) * 0.05),
-            p.scale,
-          );
-          dummy.updateMatrix();
-          cTrunks.setMatrixAt(i, dummy.matrix);
-          cCanopy.setMatrixAt(i, dummy.matrix);
+    const broadTrunks = makeInstanced(propAssets.broadleafTrunkGeo, propAssets.broadleafTrunkMat, manifest.broadleafs, true, true);
+    const broadCanopy = makeInstanced(propAssets.broadleafCanopyGeo, propAssets.broadleafCanopyMat, manifest.broadleafs, true, true, propAssets.broadleafCanopyDepthMat);
+    zr.broadleafTrunksMesh = broadTrunks;
+    zr.broadleafCanopyMesh = broadCanopy;
+    addIm(broadTrunks, true, true);
+    addIm(broadCanopy, true, true);
 
-          // High-value botanical multiplier so photographic pine needle texture stays rich & sunlit
-          color
-            .set('#D2E6C4')
-            .offsetHSL(
-              (hash2(origIdx + p.x, 1) - 0.5) * 0.045,
-              (hash2(origIdx, p.z) - 0.5) * 0.08,
-              (hash2(origIdx + p.z, 2) - 0.5) * 0.1,
-            );
-          cCanopy.setColorAt(i, color);
-          z.coniferPlacements.push(p);
-          z.coniferStates.push({
-            tiltX: 0,
-            tiltZ: 0,
-            velX: 0,
-            velZ: 0,
-            felled: false,
-            fallAngle: 0,
-            fallVel: 0,
-            fallDirX: 1,
-            fallDirZ: 0,
-            regrowTimer: 0,
-            dirty: false,
-            collider: findTreeCollider('conifer', origIdx),
-          });
-        });
-        cTrunks.instanceMatrix.needsUpdate = true;
-        cCanopy.instanceMatrix.needsUpdate = true;
-        if (cCanopy.instanceColor) cCanopy.instanceColor.needsUpdate = true;
-        cTrunks.castShadow = shadowsEnabled;
-        cTrunks.receiveShadow = shadowsEnabled;
-        cCanopy.castShadow = shadowsEnabled;
-        cCanopy.receiveShadow = shadowsEnabled;
-        cCanopy.customDepthMaterial = canopyDepthMat;
-        cTrunks.computeBoundingSphere();
-        cCanopy.computeBoundingSphere();
-        zGroup.add(cTrunks, cCanopy);
-        z.ownedMeshes.push(cTrunks, cCanopy);
-        z.coniferTrunksMesh = cTrunks;
-        z.coniferCanopyMesh = cCanopy;
-        z.shadowCasters.push(cTrunks, cCanopy);
-        z.shadowReceivers.push(cTrunks, cCanopy);
-      }
+    const palmTrunks = makeInstanced(propAssets.palmTrunkGeo, propAssets.palmTrunkMat, manifest.palms, true, true);
+    const palmCrowns = makeInstanced(propAssets.palmCrownGeo, propAssets.palmCrownMat, manifest.palms, true, true, propAssets.palmCrownDepthMat);
+    zr.palmTrunksMesh = palmTrunks;
+    zr.palmCrownsMesh = palmCrowns;
+    addIm(palmTrunks, true, true);
+    addIm(palmCrowns, true, true);
 
-      if (oakItems.length > 0) {
-        const bTrunks = new THREE.InstancedMesh(
-          broadleafTrunkGeo,
-          broadleafTrunkMat,
-          oakItems.length,
-        );
-        const bCanopy = new THREE.InstancedMesh(
-          broadleafCanopyGeo,
-          broadleafCanopyMat,
-          oakItems.length,
-        );
-        oakItems.forEach(({ p, origIdx }, i) => {
-          dummy.position.set(p.x, p.y - 0.15, p.z);
-          dummy.rotation.set(0, p.rot, 0);
-          dummy.scale.set(
-            p.scale,
-            p.scale * (0.92 + (i % 5) * 0.05),
-            p.scale,
-          );
-          dummy.updateMatrix();
-          bTrunks.setMatrixAt(i, dummy.matrix);
-          bCanopy.setMatrixAt(i, dummy.matrix);
+    const ferns = makeInstanced(propAssets.fernGeo, propAssets.fernMat, manifest.ferns, false, true);
+    zr.fernMesh = ferns;
+    addIm(ferns, false, true);
 
-          // Warm sunlit prehistoric canopy greens & occasional golden-olive foliage shift
-          const warmShift = hash2(origIdx + p.x * 0.7, p.z * 0.7) > 0.72;
-          color
-            .set(warmShift ? '#E6EEBA' : '#D4E8BD')
-            .offsetHSL(
-              (hash2(origIdx + p.x, 21) - 0.5) * 0.05,
-              0,
-              (hash2(origIdx + p.z, 22) - 0.5) * 0.1,
-            );
-          bCanopy.setColorAt(i, color);
-          z.broadleafPlacements.push(p);
-          z.broadleafStates.push({
-            tiltX: 0,
-            tiltZ: 0,
-            velX: 0,
-            velZ: 0,
-            felled: false,
-            fallAngle: 0,
-            fallVel: 0,
-            fallDirX: 1,
-            fallDirZ: 0,
-            regrowTimer: 0,
-            dirty: false,
-            collider: findTreeCollider('conifer', origIdx),
-          });
-        });
-        bTrunks.instanceMatrix.needsUpdate = true;
-        bCanopy.instanceMatrix.needsUpdate = true;
-        if (bCanopy.instanceColor) bCanopy.instanceColor.needsUpdate = true;
-        bTrunks.castShadow = shadowsEnabled;
-        bTrunks.receiveShadow = shadowsEnabled;
-        bCanopy.castShadow = shadowsEnabled;
-        bCanopy.receiveShadow = shadowsEnabled;
-        bCanopy.customDepthMaterial = broadleafCanopyDepthMat;
-        bTrunks.computeBoundingSphere();
-        bCanopy.computeBoundingSphere();
-        zGroup.add(bTrunks, bCanopy);
-        z.ownedMeshes.push(bTrunks, bCanopy);
-        z.broadleafTrunksMesh = bTrunks;
-        z.broadleafCanopyMesh = bCanopy;
-        z.shadowCasters.push(bTrunks, bCanopy);
-        z.shadowReceivers.push(bTrunks, bCanopy);
-      }
+    const grassTufts = makeInstanced(
+      propAssets.grassGeo,
+      propAssets.grassMat,
+      manifest.grassTufts.map((g) => ({ ...g, y: g.y - 0.04 })),
+      false,
+      true,
+    );
+    addIm(grassTufts, false, true);
+
+    // Split geological boulders across all 3 sculpted rock variants (clustered, flat slab, jagged crag)
+    const rockBuckets: [PropPlacement[], PropPlacement[], PropPlacement[]] = [[], [], []];
+    for (let i = 0; i < manifest.rocks.length; i++) {
+      const rp = manifest.rocks[i];
+      rockBuckets[i % 3].push({ ...rp, y: rp.y - 0.12 });
     }
-
-    if (m.palms.length > 0) {
-      const pTrunks = new THREE.InstancedMesh(
-        palmTrunkGeo,
-        palmTrunkMat,
-        m.palms.length,
-      );
-      const pCrowns = new THREE.InstancedMesh(
-        palmCrownGeo,
-        palmCrownMat,
-        m.palms.length,
-      );
-      m.palms.forEach((p, i) => {
-        dummy.position.set(p.x, p.y - 0.12, p.z);
-        dummy.rotation.set(
-          (hash2(i + p.x, 9) - 0.5) * 0.16,
-          p.rot,
-          (hash2(i + p.z, 10) - 0.5) * 0.16,
-        );
-        dummy.scale.setScalar(p.scale);
-        dummy.updateMatrix();
-        pTrunks.setMatrixAt(i, dummy.matrix);
-        pCrowns.setMatrixAt(i, dummy.matrix);
-        // Bright tropical multiplier so feathered palm frond texture gleams naturally
-        color
-          .set('#D2EEB4')
-          .offsetHSL(
-            (hash2(i + p.x, 3) - 0.5) * 0.04,
-            0,
-            (hash2(i + p.z, 4) - 0.5) * 0.08,
-          );
-        pCrowns.setColorAt(i, color);
-        z.palmStates.push({
-          tiltX: 0,
-          tiltZ: 0,
-          velX: 0,
-          velZ: 0,
-          felled: false,
-          fallAngle: 0,
-          fallVel: 0,
-          fallDirX: 1,
-          fallDirZ: 0,
-          regrowTimer: 0,
-          dirty: false,
-          collider: findTreeCollider('palm', i),
-        });
-      });
-      pTrunks.instanceMatrix.needsUpdate = true;
-      pCrowns.instanceMatrix.needsUpdate = true;
-      if (pCrowns.instanceColor) pCrowns.instanceColor.needsUpdate = true;
-      pTrunks.castShadow = shadowsEnabled;
-      pTrunks.receiveShadow = shadowsEnabled;
-      pCrowns.castShadow = shadowsEnabled;
-      pCrowns.receiveShadow = shadowsEnabled;
-      pCrowns.customDepthMaterial = palmCrownDepthMat;
-      pTrunks.computeBoundingSphere();
-      pCrowns.computeBoundingSphere();
-      zGroup.add(pTrunks, pCrowns);
-      z.ownedMeshes.push(pTrunks, pCrowns);
-      z.palmTrunksMesh = pTrunks;
-      z.palmCrownsMesh = pCrowns;
-      z.shadowCasters.push(pTrunks, pCrowns);
-      z.shadowReceivers.push(pTrunks, pCrowns);
-    }
-
-    if (m.ferns.length > 0) {
-      const fMesh = new THREE.InstancedMesh(fernGeo, fernMat, m.ferns.length);
-      m.ferns.forEach((p, i) => {
-        dummy.position.set(p.x, p.y - 0.05, p.z);
-        dummy.rotation.set(0, p.rot, 0);
-        dummy.scale.setScalar(p.scale);
-        dummy.updateMatrix();
-        fMesh.setMatrixAt(i, dummy.matrix);
-        color
-          .set('#CBE8A8')
-          .offsetHSL(
-            (hash2(i + p.x, 5) - 0.5) * 0.045,
-            0,
-            (hash2(i + p.z, 6) - 0.5) * 0.1,
-          );
-        fMesh.setColorAt(i, color);
-        z.fernStates.push({
-          tiltX: 0,
-          tiltZ: 0,
-          velX: 0,
-          velZ: 0,
-          squash: 0,
-          dirty: false,
-        });
-      });
-      fMesh.instanceMatrix.needsUpdate = true;
-      if (fMesh.instanceColor) fMesh.instanceColor.needsUpdate = true;
-      fMesh.receiveShadow = shadowsEnabled;
-      fMesh.computeBoundingSphere();
-      zGroup.add(fMesh);
-      z.ownedMeshes.push(fMesh);
-      z.fernMesh = fMesh;
-      z.shadowReceivers.push(fMesh);
-    }
-
-    if (m.rocks.length > 0) {
-      // Distribute across 3 distinct geological rock variants (Cluster, Stratified Slab, Cliff Crag)
-      const rockBuckets: Array<Array<{ p: PropPlacement; origIdx: number }>> = [
-        [],
-        [],
-        [],
-      ];
-      m.rocks.forEach((p, origIdx) => {
-        const isRidge =
-          Math.hypot(p.x - RIDGE_CENTER.x, p.z - RIDGE_CENTER.z) < 38;
-        const rPick = hash2(p.x * 0.41 + origIdx * 2.1, p.z * 0.41);
-        const variantIdx = isRidge
-          ? rPick < 0.45
-            ? 2
-            : rPick < 0.78
-              ? 0
-              : 1
-          : rPick < 0.42
-            ? 0
-            : rPick < 0.76
-              ? 1
-              : 2;
-        rockBuckets[variantIdx].push({ p, origIdx });
-      });
-
-      rockBuckets.forEach((bucket, variantIdx) => {
-        if (bucket.length === 0) return;
-        const rMesh = new THREE.InstancedMesh(
-          rockGeos[variantIdx],
-          rockMat,
-          bucket.length,
-        );
-        bucket.forEach(({ p, origIdx }, i) => {
-          dummy.position.set(p.x, p.y - 0.18, p.z);
-          dummy.rotation.set(
-            (hash2(origIdx + p.x, 12) - 0.5) * 0.24,
-            p.rot,
-            (hash2(origIdx + p.z, 13) - 0.5) * 0.24,
-          );
-          dummy.scale.set(
-            p.scale * (0.88 + hash2(origIdx + p.x, 14) * 0.26),
-            p.scale * (0.82 + hash2(origIdx + p.z, 15) * 0.34),
-            p.scale * (0.88 + hash2(origIdx + p.x, 16) * 0.26),
-          );
-          dummy.updateMatrix();
-          rMesh.setMatrixAt(i, dummy.matrix);
-
+    const rockColor = new THREE.Color();
+    for (let v = 0; v < 3; v++) {
+      const bucket = rockBuckets[v];
+      if (bucket.length === 0) continue;
+      const im = makeInstanced(propAssets.rockGeos[v], propAssets.rockMat, bucket, true, true);
+      if (im) {
+        for (let i = 0; i < bucket.length; i++) {
+          const rp = bucket[i];
+          const warm = ((i * 73 + v * 19) % 10) / 10;
+          const lum = 0.88 + warm * 0.14;
           const isRidge =
-            Math.hypot(p.x - RIDGE_CENTER.x, p.z - RIDGE_CENTER.z) < 38;
-          const isCoast = p.y < 1.55;
-          const tintHex = isRidge
-            ? '#646B76'
-            : isCoast
-              ? '#B6AE9C'
-              : '#949A92';
-          color
-            .set(tintHex)
-            .offsetHSL(
-              (hash2(origIdx + p.z, 19) - 0.5) * 0.025,
-              0,
-              (hash2(origIdx + p.x, 7) - 0.5) * 0.1,
-            );
-          rMesh.setColorAt(i, color);
-        });
-        rMesh.instanceMatrix.needsUpdate = true;
-        if (rMesh.instanceColor) rMesh.instanceColor.needsUpdate = true;
-        rMesh.castShadow = shadowsEnabled;
-        rMesh.receiveShadow = shadowsEnabled;
-        rMesh.computeBoundingSphere();
-        zGroup.add(rMesh);
-        z.ownedMeshes.push(rMesh);
-        z.shadowCasters.push(rMesh);
-        z.shadowReceivers.push(rMesh);
-      });
-    }
-
-    if (m.monoliths.length > 0) {
-      const mMesh = new THREE.InstancedMesh(
-        monolithGeo,
-        monolithMat,
-        m.monoliths.length,
-      );
-      const isVolcanicZone = zoneId === 'basalt_ridge';
-      const magmaMesh = isVolcanicZone
-        ? new THREE.InstancedMesh(
-            magmaCrackGeo,
-            magmaCrackMat,
-            m.monoliths.length,
-          )
-        : null;
-      m.monoliths.forEach((p, i) => {
-        dummy.position.set(p.x, p.y - 0.16, p.z);
-        dummy.rotation.set(0, p.rot, 0);
-        dummy.scale.set(p.scale, p.scale * (0.95 + (i % 4) * 0.14), p.scale);
-        dummy.updateMatrix();
-        mMesh.setMatrixAt(i, dummy.matrix);
-        if (magmaMesh) {
-          magmaMesh.setMatrixAt(i, dummy.matrix);
+            Math.hypot(rp.x - layout.ridgeCenter.x, rp.z - layout.ridgeCenter.z) < 72;
+          if (isRidge) {
+            rockColor.setRGB(lum * 0.78, lum * 0.76, lum * 0.75);
+          } else {
+            rockColor.setRGB(lum, lum * (0.98 + warm * 0.04), lum * 0.94);
+          }
+          im.setColorAt(i, rockColor);
         }
-      });
-      mMesh.instanceMatrix.needsUpdate = true;
-      mMesh.castShadow = shadowsEnabled;
-      mMesh.receiveShadow = shadowsEnabled;
-      mMesh.computeBoundingSphere();
-      zGroup.add(mMesh);
-      z.ownedMeshes.push(mMesh);
-      z.shadowCasters.push(mMesh);
-      z.shadowReceivers.push(mMesh);
-      if (magmaMesh) {
-        magmaMesh.instanceMatrix.needsUpdate = true;
-        magmaMesh.computeBoundingSphere();
-        zGroup.add(magmaMesh);
-        z.ownedMeshes.push(magmaMesh);
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
       }
+      addIm(im, true, true);
     }
 
-    if (m.berries.length > 0) {
-      const bMesh = new THREE.InstancedMesh(bushGeo, bushMat, m.berries.length);
-      const frMesh = new THREE.InstancedMesh(
-        fruitGeo,
-        fruitMat,
-        m.berries.length,
+    const monoliths = makeInstanced(
+      propAssets.monolithGeo,
+      propAssets.monolithMat,
+      manifest.monoliths.map((m) => ({ ...m, y: m.y - 0.14 })),
+      true,
+      true,
+    );
+    addIm(monoliths, true, true);
+
+    if (zoneId === 'basalt_ridge' && manifest.monoliths.length > 0) {
+      const magmaCollars = makeInstanced(
+        propAssets.magmaCrackGeo,
+        propAssets.magmaCrackMat,
+        manifest.monoliths.map((m) => ({ ...m, y: m.y - 0.06, scale: m.scale * 1.08 })),
+        false,
+        false,
       );
-      m.berries.forEach((b, i) => {
-        const node: BerryNode = {
-          index: i,
-          zoneId,
-          x: b.x,
-          y: b.y,
-          z: b.z,
-          baseScale: b.baseScale,
-          rotY: b.rotY,
-          available: true,
-          regrowTimer: 0,
-          bushMesh: bMesh,
-          fruitMesh: frMesh,
-        };
-        berryNodes.push(node);
-        updateBerryInstance(node);
-      });
-      bMesh.castShadow = shadowsEnabled;
-      bMesh.receiveShadow = shadowsEnabled;
-      bMesh.computeBoundingSphere();
-      frMesh.computeBoundingSphere();
-      bMesh.frustumCulled = false;
-      frMesh.frustumCulled = false;
-      zGroup.add(bMesh, frMesh);
-      z.ownedMeshes.push(bMesh, frMesh);
-      z.shadowCasters.push(bMesh);
-      z.shadowReceivers.push(bMesh);
+      addIm(magmaCollars, false, false);
     }
 
-    for (let i = 0; i < m.colliders.length; i++) {
-      m.colliders[i].disabled = false;
-      colliders.push(m.colliders[i]);
+    const zoneBerries = berryNodes.filter((b) => b.zoneId === zoneId);
+    if (zoneBerries.length > 0) {
+      const bushIm = new THREE.InstancedMesh(propAssets.bushGeo, propAssets.bushMat, zoneBerries.length);
+      const fruitIm = new THREE.InstancedMesh(propAssets.fruitGeo, propAssets.fruitMat, zoneBerries.length);
+      bushIm.castShadow = currentShadows;
+      bushIm.receiveShadow = true;
+      fruitIm.castShadow = false;
+      zoneBerries.forEach((bn, idx) => {
+        bn.bushMesh = bushIm;
+        bn.fruitMesh = fruitIm;
+        dummy.position.set(bn.x, bn.y, bn.z);
+        dummy.rotation.set(0, bn.rotY, 0);
+        dummy.scale.setScalar(bn.baseScale);
+        dummy.updateMatrix();
+        bushIm.setMatrixAt(idx, dummy.matrix);
+        dummy.scale.setScalar(bn.available ? bn.baseScale : 0.001);
+        dummy.updateMatrix();
+        fruitIm.setMatrixAt(idx, dummy.matrix);
+      });
+      bushIm.instanceMatrix.needsUpdate = true;
+      fruitIm.instanceMatrix.needsUpdate = true;
+      addIm(bushIm, true, true);
+      addIm(fruitIm, false, false);
     }
 
     group.add(zGroup);
-    z.group = zGroup;
-    z.state = 'loaded';
-    z.loadTimeMs = Number((performance.now() - t0).toFixed(2));
+    zr.group = zGroup;
+    zr.ownedMeshes = owned;
+    zr.shadowCasters = casters;
+    zr.shadowReceivers = receivers;
+    zr.state = 'loaded';
+    zr.loadTimeMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+    rebuildActiveColliders();
 
-    if (typeof performance !== 'undefined' && performance.mark) {
-      performance.mark(`dino-zone-end:${zoneId}`);
-      try {
-        performance.measure(
-          `dino-zone-load:${zoneId}`,
-          `dino-zone-start:${zoneId}`,
-          `dino-zone-end:${zoneId}`,
-        );
-      } catch {
-        // ignore missing mark
-      }
-    }
+    const propCount =
+      manifest.conifers.length +
+      manifest.broadleafs.length +
+      manifest.palms.length +
+      manifest.ferns.length +
+      manifest.grassTufts.length +
+      manifest.rocks.length +
+      manifest.monoliths.length +
+      zoneBerries.length;
 
     return {
       zoneId,
       loadedNow: true,
-      loadTimeMs: z.loadTimeMs,
-      propCount: getManifestPropCount(m),
+      loadTimeMs: zr.loadTimeMs,
+      propCount,
     };
   };
 
-  hydrateZoneSync('core_valley');
-
-  const loadZone = (
-    zoneId: BiomeZoneId,
-    pinByUser = false,
-  ): Promise<ZoneLoadResult> => {
-    const z = zones[zoneId];
-    if (pinByUser) {
-      z.pinnedByUser = true;
+  const evictZone = (zoneId: BiomeZoneId, force = false): ZoneEvictResult => {
+    const zr = zones.get(zoneId);
+    if (!zr || zr.state !== 'loaded' || (zr.manifest.essential && !force)) {
+      return { zoneId, evictedNow: false, reclaimedProps: 0 };
     }
-    if (z.state === 'loaded') {
-      return Promise.resolve({
-        zoneId,
-        loadedNow: false,
-        loadTimeMs: z.loadTimeMs,
-        propCount: getManifestPropCount(z.manifest),
-      });
+    if (zr.pinnedByUser && !force) {
+      return { zoneId, evictedNow: false, reclaimedProps: 0 };
     }
-    if (z.loadPromise) {
-      return z.loadPromise;
+    const count = zr.ownedMeshes.reduce((acc, m) => acc + m.count, 0);
+    if (zr.group) {
+      group.remove(zr.group);
     }
-    z.state = 'loading';
-    z.loadPromise = new Promise<ZoneLoadResult>((resolve) => {
-      window.setTimeout(() => {
-        const res = hydrateZoneSync(zoneId);
-        z.loadPromise = null;
-        resolve(res);
-      }, 0);
-    });
-    return z.loadPromise;
+    zr.ownedMeshes.forEach((m) => m.dispose());
+    zr.ownedMeshes = [];
+    zr.shadowCasters = [];
+    zr.shadowReceivers = [];
+    zr.group = null;
+    zr.coniferTrunksMesh = null;
+    zr.coniferCanopyMesh = null;
+    zr.broadleafTrunksMesh = null;
+    zr.broadleafCanopyMesh = null;
+    zr.palmTrunksMesh = null;
+    zr.palmCrownsMesh = null;
+    zr.fernMesh = null;
+    zr.state = 'evicted';
+    rebuildActiveColliders();
+    return { zoneId, evictedNow: true, reclaimedProps: count };
   };
 
-  const evictZone = (
-    zoneId: BiomeZoneId,
-    force = false,
-  ): ZoneEvictResult => {
-    const z = zones[zoneId];
-    const m = z.manifest;
-    if (m.essential || z.state !== 'loaded' || (z.pinnedByUser && !force)) {
-      return {
-        zoneId,
-        evictedNow: false,
-        reclaimedProps: 0,
-      };
-    }
-
-    if (z.group) {
-      group.remove(z.group);
-      z.group = null;
-    }
-
-    // Release GPU instanceMatrix & instanceColor buffers while keeping shared archetype geos/mats
-    for (let i = 0; i < z.ownedMeshes.length; i++) {
-      z.ownedMeshes[i].dispose();
-    }
-    z.ownedMeshes.length = 0;
-    z.shadowCasters.length = 0;
-    z.shadowReceivers.length = 0;
-    z.coniferTrunksMesh = null;
-    z.coniferCanopyMesh = null;
-    z.coniferPlacements.length = 0;
-    z.coniferStates.length = 0;
-    z.broadleafTrunksMesh = null;
-    z.broadleafCanopyMesh = null;
-    z.broadleafPlacements.length = 0;
-    z.broadleafStates.length = 0;
-    z.palmTrunksMesh = null;
-    z.palmCrownsMesh = null;
-    z.palmStates.length = 0;
-    z.fernMesh = null;
-    z.fernStates.length = 0;
-
-    // Remove zone's colliders & forage berry nodes
-    for (let i = colliders.length - 1; i >= 0; i--) {
-      if (colliders[i].zoneId === zoneId) {
-        colliders.splice(i, 1);
-      }
-    }
-    for (let i = berryNodes.length - 1; i >= 0; i--) {
-      if (berryNodes[i].zoneId === zoneId) {
-        berryNodes.splice(i, 1);
-      }
-    }
-
-    z.state = 'evicted';
-    z.pinnedByUser = false;
-
-    return {
-      zoneId,
-      evictedNow: true,
-      reclaimedProps: getManifestPropCount(m),
-    };
-  };
-
-  const computeDistanceToZone = (
-    m: ZoneManifest,
-    px: number,
-    pz: number,
-  ): number => {
-    if (m.isOuterRing) {
-      const distCenter = Math.hypot(px, pz);
-      return Math.max(0, m.triggerRadius - distCenter);
-    }
-    return Math.hypot(px - m.centerX, pz - m.centerZ);
-  };
-
-  const checkProximityZones = (
-    px: number,
-    pz: number,
-    onZoneLoaded: (result: ZoneLoadResult) => void,
-    onZoneEvicted?: (result: ZoneEvictResult) => void,
-  ): void => {
-    const distCenter = Math.hypot(px, pz);
-    for (let i = 0; i < ZONE_ORDER.length; i++) {
-      const id = ZONE_ORDER[i];
-      const z = zones[id];
-      const m = z.manifest;
-
-      if (z.state === 'unloaded' || z.state === 'evicted') {
-        const shouldStream = m.isOuterRing
-          ? distCenter >= m.triggerRadius
-          : Math.hypot(px - m.centerX, pz - m.centerZ) <= m.triggerRadius;
-        if (shouldStream) {
-          loadZone(id, false).then((res) => {
-            if (res.loadedNow) {
-              onZoneLoaded(res);
-            }
-          });
-        }
-      } else if (z.state === 'loaded' && !m.essential && !z.pinnedByUser) {
-        // Hysteresis eviction buffer prevents streaming thrash along zone borders
-        const shouldEvict = m.isOuterRing
-          ? distCenter < m.triggerRadius - 32
-          : Math.hypot(px - m.centerX, pz - m.centerZ) > m.triggerRadius + 38;
-        if (shouldEvict) {
-          const evRes = evictZone(id, false);
-          if (evRes.evictedNow) {
-            onZoneEvicted?.(evRes);
-          }
-        }
-      }
-    }
-  };
-
-  const getZoneStatuses = (
-    px: number,
-    pz: number,
-    dinoCounts: Record<BiomeZoneId, number>,
-  ): BiomeZoneStatus[] =>
-    ZONE_ORDER.map((id) => {
-      const z = zones[id];
-      const m = z.manifest;
-      return {
-        id,
-        label: m.label,
-        essential: m.essential,
-        state: z.state,
-        distanceToPlayer: Math.round(computeDistanceToZone(m, px, pz)),
-        triggerRadius: m.triggerRadius,
-        loadTimeMs: z.loadTimeMs,
-        propCount: getManifestPropCount(m),
-        dinoCount: dinoCounts[id] ?? 0,
-      };
-    });
-
-  const updateGroundTexture = (tex: THREE.CanvasTexture) => {
-    terrainMat.map = tex;
-    terrainMat.needsUpdate = true;
-  };
-
-  const setShadowsEnabled = (enabled: boolean) => {
-    shadowsEnabled = enabled;
-    terrainMesh.receiveShadow = enabled;
-    waterMesh.receiveShadow = enabled;
-    sanctuaryGroup.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        obj.castShadow = enabled;
-        obj.receiveShadow = enabled;
-      }
-    });
-    ZONE_ORDER.forEach((id) => {
-      const z = zones[id];
-      z.shadowCasters.forEach((m) => {
-        m.castShadow = enabled;
-      });
-      z.shadowReceivers.forEach((m) => {
-        m.receiveShadow = enabled;
-      });
-    });
-  };
-
-  const addWaterRipple = (
-    x: number,
-    z: number,
-    amplitude = 0.28,
-    maxRadius = 9.5,
-  ) => {
-    for (let i = 0; i < waterRipples.length; i++) {
-      const r = waterRipples[i];
-      if (r.active && r.age < 0.14 && Math.hypot(r.x - x, r.z - z) < 1.35) {
-        r.amplitude = Math.min(0.65, Math.max(r.amplitude, amplitude));
-        return;
-      }
-    }
-    const slot = waterRipples[nextRippleSlot];
-    nextRippleSlot = (nextRippleSlot + 1) % waterRipples.length;
-    slot.x = x;
-    slot.z = z;
-    slot.age = 0;
-    slot.maxAge = 1.65;
-    slot.amplitude = THREE.MathUtils.clamp(amplitude, 0.08, 0.65);
-    slot.maxRadius = maxRadius;
-    slot.active = true;
-  };
-
-  const updateWater = (elapsed: number, dt = 0.016) => {
-    waterBundle.updateShaderTime(elapsed);
-    updatePropShaders(elapsed);
-    for (let i = 0; i < sanctuaryInstances.length; i++) {
-      sanctuaryInstances[i].update?.(elapsed, dt);
-    }
-
-    for (let i = 0; i < waterRipples.length; i++) {
-      const r = waterRipples[i];
-      if (!r.active) continue;
-      r.age += dt;
-      if (r.age >= r.maxAge) {
-        r.active = false;
-      }
-    }
-
-    // Push up to 6 active splash ripples to GPU shader uniform array (zero CPU vertex uploads!)
-    waterBundle.updateRipples(waterRipples);
-  };
-
-  const _upAxis = new THREE.Vector3(0, 1, 0);
-  const _tiltAxis = new THREE.Vector3();
-  const _qYaw = new THREE.Quaternion();
-  const _qTilt = new THREE.Quaternion();
-
-  const writeTreeMatrix = (
-    p: PropPlacement,
-    st: DynamicTreeState,
-    idx: number,
-    isPalm: boolean,
-    trunksMesh: THREE.InstancedMesh,
-    crownsMesh: THREE.InstancedMesh,
-  ) => {
-    const yOff = isPalm ? -0.12 : -0.15;
-    dummy.position.set(p.x, p.y + yOff, p.z);
-
-    _qYaw.setFromAxisAngle(_upAxis, p.rot);
-    const totalTiltX =
-      st.tiltX +
-      (st.felled ? st.fallDirZ * st.fallAngle : 0) +
-      (isPalm ? (hash2(idx + p.x, 9) - 0.5) * 0.16 : 0);
-    const totalTiltZ =
-      st.tiltZ -
-      (st.felled ? st.fallDirX * st.fallAngle : 0) +
-      (isPalm ? (hash2(idx + p.z, 10) - 0.5) * 0.16 : 0);
-
-    const tiltMag = Math.hypot(totalTiltX, totalTiltZ);
-    if (tiltMag > 0.0005) {
-      _tiltAxis.set(totalTiltX / tiltMag, 0, totalTiltZ / tiltMag);
-      _qTilt.setFromAxisAngle(_tiltAxis, tiltMag);
-      dummy.quaternion.copy(_qTilt).multiply(_qYaw);
-    } else {
-      dummy.quaternion.copy(_qYaw);
-    }
-
-    const regrowScale =
-      st.felled && st.regrowTimer < 2.5
-        ? THREE.MathUtils.clamp(1 - st.regrowTimer / 2.5, 0.05, 1)
-        : 1;
-    const s = p.scale * regrowScale;
-    if (isPalm) {
-      dummy.scale.setScalar(s);
-    } else {
-      dummy.scale.set(s, s * (0.92 + (idx % 5) * 0.05), s);
-    }
-    dummy.updateMatrix();
-    trunksMesh.setMatrixAt(idx, dummy.matrix);
-    crownsMesh.setMatrixAt(idx, dummy.matrix);
-  };
-
-  const applyPropImpactInRadius = (
-    cx: number,
-    cz: number,
-    radius: number,
-    dirX: number,
-    dirZ: number,
-    force: number,
-    canFellTrees: boolean,
-    onImpact?: (evt: PropImpactEvent) => void,
-  ): number => {
-    let hitCount = 0;
-    const rSq = radius * radius;
-
-    for (let zIdx = 0; zIdx < ZONE_ORDER.length; zIdx++) {
-      const z = zones[ZONE_ORDER[zIdx]];
-      if (z.state !== 'loaded') continue;
-      const m = z.manifest;
-
-      const hitTreeList = (
-        placements: PropPlacement[],
-        states: DynamicTreeState[],
-        kind: 'conifer' | 'palm',
-      ) => {
-        for (let i = 0; i < placements.length; i++) {
-          const p = placements[i];
-          const st = states[i];
-          if (!st || st.felled) continue;
-          const dx = p.x - cx;
-          const dz = p.z - cz;
-          const dSq = dx * dx + dz * dz;
-          const maxD = radius + 0.8 * p.scale;
-          if (dSq > maxD * maxD) continue;
-
-          const d = Math.max(0.2, Math.sqrt(dSq));
-          const pushX = Math.abs(dirX) + Math.abs(dirZ) > 0.05 ? dirX : dx / d;
-          const pushZ = Math.abs(dirX) + Math.abs(dirZ) > 0.05 ? dirZ : dz / d;
-          const pLen = Math.hypot(pushX, pushZ) || 1;
-          const nx = pushX / pLen;
-          const nz = pushZ / pLen;
-          const effForce = force * (1 - d / (maxD * 1.25));
-
-          st.velX += nz * effForce * 3.8;
-          st.velZ += -nx * effForce * 3.8;
-          st.dirty = true;
-          hitCount++;
-
-          const shouldFell = canFellTrees && effForce >= 0.72;
-          if (shouldFell) {
-            st.felled = true;
-            st.fallDirX = nx;
-            st.fallDirZ = nz;
-            st.fallAngle = 0.08;
-            st.fallVel = 1.65 + effForce * 0.9;
-            st.regrowTimer = 32.0;
-            st.collider.disabled = true;
-          }
-
-          if (onImpact) {
-            onImpact({
-              kind,
-              x: p.x,
-              y: p.y + 2.2 * p.scale,
-              z: p.z,
-              felled: shouldFell,
-              intensity: THREE.MathUtils.clamp(effForce, 0.25, 1.5),
-            });
-          }
-        }
-      };
-
-      hitTreeList(z.coniferPlacements, z.coniferStates, 'conifer');
-      hitTreeList(z.broadleafPlacements, z.broadleafStates, 'conifer');
-      hitTreeList(m.palms, z.palmStates, 'palm');
-
-      if (onImpact && force >= 0.55) {
-        for (let i = 0; i < m.rocks.length; i++) {
-          const r = m.rocks[i];
-          const dx = r.x - cx;
-          const dz = r.z - cz;
-          if (dx * dx + dz * dz <= rSq + r.scale * r.scale) {
-            hitCount++;
-            onImpact({
-              kind: 'rock',
-              x: r.x,
-              y: r.y + 0.6 * r.scale,
-              z: r.z,
-              felled: false,
-              intensity: THREE.MathUtils.clamp(force, 0.3, 1.2),
-            });
-          }
-        }
-        for (let i = 0; i < m.monoliths.length; i++) {
-          const ml = m.monoliths[i];
-          const dx = ml.x - cx;
-          const dz = ml.z - cz;
-          if (dx * dx + dz * dz <= rSq + ml.scale * ml.scale * 1.3) {
-            hitCount++;
-            onImpact({
-              kind: 'monolith',
-              x: ml.x,
-              y: ml.y + 1.1 * ml.scale,
-              z: ml.z,
-              felled: false,
-              intensity: THREE.MathUtils.clamp(force, 0.35, 1.3),
-            });
-          }
-        }
-      }
-    }
-
-    return hitCount;
-  };
-
-  const updateInteractiveFoliage = (
-    dt: number,
-    _elapsed: number,
-    focusX: number,
-    focusZ: number,
-    actors: FoliageContactActor[],
-    onImpact?: (evt: PropImpactEvent) => void,
-  ): void => {
-    const clampedDt = Math.min(0.05, dt);
-
-    for (let zIdx = 0; zIdx < ZONE_ORDER.length; zIdx++) {
-      const z = zones[ZONE_ORDER[zIdx]];
-      if (z.state !== 'loaded') continue;
-      const m = z.manifest;
-
-      const stepTrees = (
-        placements: PropPlacement[],
-        states: DynamicTreeState[],
-        isPalm: boolean,
-        trunksMesh: THREE.InstancedMesh | null,
-        crownsMesh: THREE.InstancedMesh | null,
-      ) => {
-        if (!trunksMesh || !crownsMesh) return;
-        let meshDirty = false;
-        const kind: 'conifer' | 'palm' = isPalm ? 'palm' : 'conifer';
-
-        for (let i = 0; i < placements.length; i++) {
-          const p = placements[i];
-          const st = states[i];
-          if (
-            !st.felled &&
-            Math.abs(p.x - focusX) < 38 &&
-            Math.abs(p.z - focusZ) < 38
-          ) {
-            const trunkR = (isPalm ? 0.68 : 0.78) * p.scale;
-            for (let aIdx = 0; aIdx < actors.length; aIdx++) {
-              const act = actors[aIdx];
-              const dx = p.x - act.x;
-              const dz = p.z - act.z;
-              const touchD = trunkR + act.radius + 0.32;
-              const dSq = dx * dx + dz * dz;
-              if (dSq < touchD * touchD && dSq > 0.001) {
-                const spd = Math.hypot(act.vx, act.vz);
-                if (spd > 1.2) {
-                  const d = Math.sqrt(dSq);
-                  const nx = dx / d;
-                  const nz = dz / d;
-                  const bump = Math.min(1.6, (spd / 9.5) * (act.radius / 1.1));
-                  st.velX += nz * bump * 16 * clampedDt;
-                  st.velZ += -nx * bump * 16 * clampedDt;
-                  st.dirty = true;
-
-                  if (spd > 11.2 && act.radius >= 0.95 && !st.felled) {
-                    st.felled = true;
-                    st.fallDirX = nx;
-                    st.fallDirZ = nz;
-                    st.fallAngle = 0.06;
-                    st.fallVel = 2.1;
-                    st.regrowTimer = 32.0;
-                    st.collider.disabled = true;
-                    if (onImpact) {
-                      onImpact({
-                        kind,
-                        x: p.x,
-                        y: p.y + 2.2 * p.scale,
-                        z: p.z,
-                        felled: true,
-                        intensity: 1.25,
-                      });
-                    }
-                  } else if (
-                    spd > 4.5 &&
-                    Math.hypot(st.tiltX, st.tiltZ) < 0.06 &&
-                    onImpact
-                  ) {
-                    onImpact({
-                      kind,
-                      x: p.x,
-                      y: p.y + 2.4 * p.scale,
-                      z: p.z,
-                      felled: false,
-                      intensity: 0.45,
-                    });
-                  }
-                }
-              }
-            }
-          }
-
-          if (st.felled) {
-            st.dirty = true;
-            if (st.fallAngle < 1.44) {
-              st.fallVel += 4.8 * clampedDt;
-              st.fallAngle += st.fallVel * clampedDt;
-              if (st.fallAngle >= 1.44) {
-                st.fallAngle = 1.44;
-                if (st.fallVel > 1.2) {
-                  st.fallVel = -st.fallVel * 0.22;
-                } else {
-                  st.fallVel = 0;
-                }
-              }
-            }
-            st.regrowTimer -= clampedDt;
-            if (st.regrowTimer <= 0) {
-              st.felled = false;
-              st.fallAngle = 0;
-              st.fallVel = 0;
-              st.tiltX = 0;
-              st.tiltZ = 0;
-              st.velX = 0;
-              st.velZ = 0;
-              st.collider.disabled = false;
-            }
-          }
-
-          if (st.dirty) {
-            const springK = 36;
-            const dampC = 5.2;
-            st.velX += (-springK * st.tiltX - dampC * st.velX) * clampedDt;
-            st.velZ += (-springK * st.tiltZ - dampC * st.velZ) * clampedDt;
-            st.tiltX = THREE.MathUtils.clamp(
-              st.tiltX + st.velX * clampedDt,
-              -0.42,
-              0.42,
-            );
-            st.tiltZ = THREE.MathUtils.clamp(
-              st.tiltZ + st.velZ * clampedDt,
-              -0.42,
-              0.42,
-            );
-
-            writeTreeMatrix(p, st, i, isPalm, trunksMesh, crownsMesh);
-            meshDirty = true;
-
-            if (
-              !st.felled &&
-              Math.abs(st.tiltX) < 0.002 &&
-              Math.abs(st.tiltZ) < 0.002 &&
-              Math.abs(st.velX) < 0.005 &&
-              Math.abs(st.velZ) < 0.005
-            ) {
-              st.tiltX = 0;
-              st.tiltZ = 0;
-              st.velX = 0;
-              st.velZ = 0;
-              st.dirty = false;
-            }
-          }
-        }
-
-        if (meshDirty) {
-          trunksMesh.instanceMatrix.needsUpdate = true;
-          crownsMesh.instanceMatrix.needsUpdate = true;
-        }
-      };
-
-      stepTrees(
-        z.coniferPlacements,
-        z.coniferStates,
-        false,
-        z.coniferTrunksMesh,
-        z.coniferCanopyMesh,
-      );
-      stepTrees(
-        z.broadleafPlacements,
-        z.broadleafStates,
-        false,
-        z.broadleafTrunksMesh,
-        z.broadleafCanopyMesh,
-      );
-      stepTrees(
-        m.palms,
-        z.palmStates,
-        true,
-        z.palmTrunksMesh,
-        z.palmCrownsMesh,
-      );
-
-      if (z.fernMesh && m.ferns.length > 0) {
-        let fernDirty = false;
-        for (let i = 0; i < m.ferns.length; i++) {
-          const p = m.ferns[i];
-          const st = z.fernStates[i];
-          if (Math.abs(p.x - focusX) < 32 && Math.abs(p.z - focusZ) < 32) {
-            for (let aIdx = 0; aIdx < actors.length; aIdx++) {
-              const act = actors[aIdx];
-              const dx = p.x - act.x;
-              const dz = p.z - act.z;
-              const touchR = act.radius + 0.95 * p.scale;
-              const dSq = dx * dx + dz * dz;
-              if (dSq < touchR * touchR) {
-                const d = Math.max(0.12, Math.sqrt(dSq));
-                const overlap = 1 - d / touchR;
-                const nx = dx / d;
-                const nz = dz / d;
-                const targetX = nz * overlap * 0.78;
-                const targetZ = -nx * overlap * 0.78;
-                st.velX += (targetX - st.tiltX) * 28 * clampedDt;
-                st.velZ += (targetZ - st.tiltZ) * 28 * clampedDt;
-                st.squash = Math.max(st.squash, overlap * 0.36);
-                st.dirty = true;
-              }
-            }
-          }
-
-          if (st.dirty) {
-            st.velX += (-26 * st.tiltX - 4.8 * st.velX) * clampedDt;
-            st.velZ += (-26 * st.tiltZ - 4.8 * st.velZ) * clampedDt;
-            st.tiltX = THREE.MathUtils.clamp(
-              st.tiltX + st.velX * clampedDt,
-              -0.85,
-              0.85,
-            );
-            st.tiltZ = THREE.MathUtils.clamp(
-              st.tiltZ + st.velZ * clampedDt,
-              -0.85,
-              0.85,
-            );
-            st.squash = Math.max(0, st.squash - clampedDt * 1.8);
-
-            dummy.position.set(p.x, p.y - 0.05, p.z);
-            _qYaw.setFromAxisAngle(_upAxis, p.rot);
-            const tiltMag = Math.hypot(st.tiltX, st.tiltZ);
-            if (tiltMag > 0.001) {
-              _tiltAxis.set(st.tiltX / tiltMag, 0, st.tiltZ / tiltMag);
-              _qTilt.setFromAxisAngle(_tiltAxis, tiltMag);
-              dummy.quaternion.copy(_qTilt).multiply(_qYaw);
-            } else {
-              dummy.quaternion.copy(_qYaw);
-            }
-            const sx = p.scale * (1 + st.squash * 0.25);
-            const sy = p.scale * (1 - st.squash);
-            dummy.scale.set(sx, sy, sx);
-            dummy.updateMatrix();
-            z.fernMesh.setMatrixAt(i, dummy.matrix);
-            fernDirty = true;
-
-            if (
-              st.squash < 0.005 &&
-              Math.abs(st.tiltX) < 0.003 &&
-              Math.abs(st.tiltZ) < 0.003 &&
-              Math.abs(st.velX) < 0.006 &&
-              Math.abs(st.velZ) < 0.006
-            ) {
-              st.tiltX = 0;
-              st.tiltZ = 0;
-              st.velX = 0;
-              st.velZ = 0;
-              st.squash = 0;
-              st.dirty = false;
-            }
-          }
-        }
-        if (fernDirty) {
-          z.fernMesh.instanceMatrix.needsUpdate = true;
-        }
-      }
-    }
-  };
+  void loadZone('core_valley', true);
+  void loadZone('lagoon_basin', false);
 
   return {
     group,
     waterMesh,
     berryNodes,
-    colliders,
-    updateWater,
-    addWaterRipple,
-    updateInteractiveFoliage,
-    applyPropImpactInRadius,
-    updateBerryInstance,
-    updateGroundTexture,
-    setShadowsEnabled,
+    exoticFoodNodes: landmarksBundle.exoticFoodNodes,
+    bananaTreeNodes: landmarksBundle.bananaTreeNodes,
+    bounceMushrooms: landmarksBundle.bounceMushrooms,
+    flowerGates: landmarksBundle.flowerGates,
+    secretRocks: landmarksBundle.secretRocks,
+    wildEggs: landmarksBundle.wildEggs,
+    colliders: activeColliders,
+    landmarks,
+    config: activeMapConfig,
+    updateExoticFoodNode,
+    spawnDroppedBanana: landmarksBundle.spawnDroppedBanana,
+    updateWater: (elapsed: number, dt = 0.016) => {
+      let hasActiveRipple = false;
+      for (let i = 0; i < ripples.length; i++) {
+        const r = ripples[i];
+        if (!r.active) continue;
+        r.age += dt;
+        if (r.age >= r.maxAge) {
+          r.active = false;
+        }
+        hasActiveRipple = true;
+      }
+      waterBundle.updateShaderTime(elapsed);
+      if (hasActiveRipple) {
+        waterBundle.updateRipples(ripples);
+      }
+      propAssets.updatePropShaders(elapsed);
+      landmarksBundle.update(elapsed, dt);
+    },
+    addWaterRipple: (x: number, z: number, amplitude = 0.28, maxRadius = 7.5) => {
+      let slot = ripples.find((r) => !r.active);
+      if (!slot) {
+        slot = ripples.reduce((oldest, curr) =>
+          curr.age > oldest.age ? curr : oldest,
+        );
+      }
+      slot.x = x;
+      slot.z = z;
+      slot.age = 0;
+      slot.maxAge = 1.65;
+      slot.amplitude = amplitude;
+      slot.maxRadius = maxRadius;
+      slot.active = true;
+      waterBundle.updateRipples(ripples);
+    },
+    updateInteractiveFoliage: (
+      dt: number,
+      _elapsed: number,
+      _focusX: number,
+      _focusZ: number,
+      actors: FoliageContactActor[],
+      onImpact?: (evt: PropImpactEvent) => void,
+    ) => {
+      zones.forEach((zr) => {
+        if (zr.state !== 'loaded' || !zr.fernMesh) return;
+        let fernDirty = false;
+        const ferns = zr.manifest.ferns;
+        for (let i = 0; i < ferns.length; i++) {
+          const f = ferns[i];
+          const st = zr.fernStates[i];
+          for (let a = 0; a < actors.length; a++) {
+            const act = actors[a];
+            const dx = f.x - act.x;
+            const dz = f.z - act.z;
+            const distSq = dx * dx + dz * dz;
+            const hitR = act.radius + 0.85 * f.scale;
+            if (distSq < hitR * hitR && distSq > 1e-4) {
+              const dist = Math.sqrt(distSq);
+              const push = (1 - dist / hitR) * 0.65;
+              st.velX += (dz / dist) * push * 18 * dt;
+              st.velZ += (-dx / dist) * push * 18 * dt;
+              st.squash = Math.min(0.45, st.squash + push * 0.5);
+              st.dirty = true;
+            }
+          }
+          if (st.dirty || Math.abs(st.tiltX) > 0.002 || Math.abs(st.tiltZ) > 0.002 || st.squash > 0.002) {
+            st.velX += (-st.tiltX * 36 - st.velX * 6) * dt;
+            st.velZ += (-st.tiltZ * 36 - st.velZ * 6) * dt;
+            st.tiltX += st.velX * dt;
+            st.tiltZ += st.velZ * dt;
+            st.squash = Math.max(0, st.squash - dt * 1.4);
+            dummy.position.set(f.x, f.y, f.z);
+            dummy.rotation.set(st.tiltX, f.rot, st.tiltZ);
+            dummy.scale.set(f.scale * (1 + st.squash * 0.25), f.scale * (1 - st.squash * 0.35), f.scale * (1 + st.squash * 0.25));
+            dummy.updateMatrix();
+            zr.fernMesh.setMatrixAt(i, dummy.matrix);
+            fernDirty = true;
+            if (Math.abs(st.tiltX) < 0.002 && Math.abs(st.tiltZ) < 0.002 && st.squash < 0.002) {
+              st.dirty = false;
+            }
+          }
+        }
+        if (fernDirty) zr.fernMesh.instanceMatrix.needsUpdate = true;
+
+        const updateTreeArray = (
+          placements: PropPlacement[],
+          states: DynamicTreeState[],
+          trunkIm: THREE.InstancedMesh | null,
+          canopyIm: THREE.InstancedMesh | null,
+        ) => {
+          if (!trunkIm || !canopyIm) return;
+          let dirty = false;
+          for (let i = 0; i < placements.length; i++) {
+            const st = states[i];
+            if (!st.dirty) continue;
+            const p = placements[i];
+            if (st.felled) {
+              if (st.fallAngle < Math.PI * 0.48) {
+                st.fallVel += 4.2 * dt;
+                st.fallAngle = Math.min(Math.PI * 0.48, st.fallAngle + st.fallVel * dt);
+              } else {
+                st.regrowTimer += dt;
+                if (st.regrowTimer > 28) {
+                  st.felled = false;
+                  st.fallAngle = 0;
+                  st.fallVel = 0;
+                  st.regrowTimer = 0;
+                  st.collider.disabled = false;
+                  st.dirty = false;
+                }
+              }
+            }
+            dummy.position.set(p.x, p.y, p.z);
+            dummy.rotation.set(st.fallDirZ * st.fallAngle, p.rot, -st.fallDirX * st.fallAngle);
+            dummy.scale.setScalar(p.scale);
+            dummy.updateMatrix();
+            trunkIm.setMatrixAt(i, dummy.matrix);
+            canopyIm.setMatrixAt(i, dummy.matrix);
+            dirty = true;
+          }
+          if (dirty) {
+            trunkIm.instanceMatrix.needsUpdate = true;
+            canopyIm.instanceMatrix.needsUpdate = true;
+          }
+        };
+
+        updateTreeArray(zr.manifest.conifers, zr.coniferStates, zr.coniferTrunksMesh, zr.coniferCanopyMesh);
+        updateTreeArray(zr.manifest.broadleafs, zr.broadleafStates, zr.broadleafTrunksMesh, zr.broadleafCanopyMesh);
+        updateTreeArray(zr.manifest.palms, zr.palmStates, zr.palmTrunksMesh, zr.palmCrownsMesh);
+      });
+      void onImpact;
+    },
+    applyPropImpactInRadius: (
+      cx: number,
+      cz: number,
+      radius: number,
+      dirX: number,
+      dirZ: number,
+      force: number,
+      canFellTrees: boolean,
+      onImpact?: (evt: PropImpactEvent) => void,
+    ): number => {
+      if (!canFellTrees) return 0;
+      let hitCount = 0;
+      const rSq = radius * radius;
+      const len = Math.max(0.001, Math.hypot(dirX, dirZ));
+      const nx = dirX / len;
+      const nz = dirZ / len;
+
+      zones.forEach((zr) => {
+        if (zr.state !== 'loaded') return;
+        const fellList = (placements: PropPlacement[], states: DynamicTreeState[], kind: 'conifer' | 'palm') => {
+          for (let i = 0; i < placements.length; i++) {
+            const p = placements[i];
+            const st = states[i];
+            if (st.felled) continue;
+            const dx = p.x - cx;
+            const dz = p.z - cz;
+            if (dx * dx + dz * dz <= rSq) {
+              st.felled = true;
+              st.fallDirX = nx;
+              st.fallDirZ = nz;
+              st.fallVel = 0.6;
+              st.dirty = true;
+              st.collider.disabled = true;
+              hitCount++;
+              onImpact?.({ kind, x: p.x, y: p.y, z: p.z, felled: true, intensity: force });
+            }
+          }
+        };
+        fellList(zr.manifest.conifers, zr.coniferStates, 'conifer');
+        fellList(zr.manifest.broadleafs, zr.broadleafStates, 'conifer');
+        fellList(zr.manifest.palms, zr.palmStates, 'palm');
+      });
+      return hitCount;
+    },
+    updateBerryInstance: (node: BerryNode) => {
+      if (!node.fruitMesh) return;
+      const zoneList = berryNodes.filter((b) => b.zoneId === node.zoneId);
+      const localIdx = zoneList.indexOf(node);
+      if (localIdx < 0) return;
+      dummy.position.set(node.x, node.y, node.z);
+      dummy.rotation.set(0, node.rotY, 0);
+      dummy.scale.setScalar(node.available ? node.baseScale : 0.001);
+      dummy.updateMatrix();
+      node.fruitMesh.setMatrixAt(localIdx, dummy.matrix);
+      node.fruitMesh.instanceMatrix.needsUpdate = true;
+    },
+    updateGroundTexture: (tex: THREE.CanvasTexture) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(44, 44);
+      terrainMat.map = tex;
+      terrainMat.needsUpdate = true;
+    },
+    setShadowsEnabled: (enabled: boolean) => {
+      currentShadows = enabled;
+      zones.forEach((zr) => {
+        zr.shadowCasters.forEach((m) => {
+          m.castShadow = enabled;
+        });
+      });
+    },
     loadZone,
     evictZone,
-    checkProximityZones,
-    getZoneStatuses,
-    dispose: () => {
-      ZONE_ORDER.forEach((id) => {
-        const z = zones[id];
-        if (z.group) {
-          group.remove(z.group);
-          z.group = null;
+    checkProximityZones: (
+      px: number,
+      pz: number,
+      onZoneLoaded: (result: ZoneLoadResult) => void,
+      _onZoneEvicted?: (result: ZoneEvictResult) => void,
+    ) => {
+      zones.forEach((zr, zId) => {
+        if (zr.state !== 'unloaded') return;
+        const d = Math.hypot(px - zr.manifest.centerX, pz - zr.manifest.centerZ);
+        if (zr.manifest.isOuterRing ? Math.hypot(px, pz) > 96 : d <= zr.manifest.triggerRadius) {
+          void loadZone(zId, false).then((res) => {
+            if (res.loadedNow) onZoneLoaded(res);
+          });
         }
-        for (let i = 0; i < z.ownedMeshes.length; i++) {
-          z.ownedMeshes[i].dispose();
-        }
-        z.ownedMeshes.length = 0;
       });
+    },
+    getZoneStatuses: (
+      px: number,
+      pz: number,
+      dinoCounts: Record<BiomeZoneId, number>,
+    ): BiomeZoneStatus[] => {
+      return ZONE_ORDER.map((zId) => {
+        const zr = zones.get(zId)!;
+        const dist = zr.manifest.isOuterRing
+          ? Math.max(0, Math.round(156 - Math.hypot(px, pz)))
+          : Math.round(Math.hypot(px - zr.manifest.centerX, pz - zr.manifest.centerZ));
+        return {
+          id: zId,
+          label: zr.manifest.label,
+          essential: zr.manifest.essential,
+          state: zr.state,
+          distanceToPlayer: dist,
+          triggerRadius: zr.manifest.triggerRadius,
+          loadTimeMs: Math.round(zr.loadTimeMs),
+          propCount:
+            zr.manifest.conifers.length +
+            zr.manifest.broadleafs.length +
+            zr.manifest.palms.length +
+            zr.manifest.ferns.length +
+            zr.manifest.grassTufts.length +
+            zr.manifest.rocks.length,
+          dinoCount: dinoCounts[zId] ?? 0,
+        };
+      });
+    },
+    dispose: () => {
+      ZONE_ORDER.forEach((zId) => evictZone(zId, true));
       disposables.forEach((d) => d.dispose());
     },
   };

@@ -136,10 +136,9 @@ export interface QaSnapshotFrame {
 }
 
 /**
- * Global window.__koi_bridge & window.__dino_bridge API contract
- * matching REALTIME_3D_REFERENCE_BRIDGE.md & MCP_FOR_MESH_INSPECTOR.md
+ * Global window.__dino_bridge API contract
  */
-export interface KoiBridgeAPI {
+export interface DinoBridgeAPI {
   setOverlay: (config: Partial<OverlayConfig>) => OverlayConfig;
   getOverlayConfig: () => OverlayConfig;
   getControlPoints: () => SplineControlPoint[];
@@ -166,6 +165,8 @@ export interface KoiBridgeAPI {
     grid?: boolean;
     rotate?: boolean;
     lighting?: string;
+    shadingMode?: string;
+    skeleton?: boolean;
   }) => Record<string, unknown>;
   executeCode: (code: string) => Promise<unknown>;
   runSevenLawsAudit: () => MeshRefinementAuditReport;
@@ -173,9 +174,7 @@ export interface KoiBridgeAPI {
 
 declare global {
   interface Window {
-    __koi_bridge?: KoiBridgeAPI;
-    __dino_bridge?: KoiBridgeAPI;
-    __koi_inspector?: Record<string, unknown>;
+    __dino_bridge?: DinoBridgeAPI;
     __dino_inspector?: Record<string, unknown>;
   }
 }

@@ -1,0 +1,27 @@
+# Battle Saddle - Parametric CAD Accessory (Mounted on bodyPivot)
+# Sliders: seat_width, seat_length, cantle_h, pack_size
+
+seat_width = 1.0
+seat_length = 1.0
+cantle_h = 1.0
+pack_size = 1.0
+
+# Contoured saddle seat & raised cantle / pommel
+_seat = box(0.62 * seat_width, 0.86 * seat_length, 0.12) | bevel("all", 0.035) | move(0, 0.02, 0.42)
+_cantle = box(0.54 * seat_width, 0.16 * seat_length, 0.24 * cantle_h) | bevel("all", 0.028) | rot(-18, 0, 0) | move(0, 0.36 * seat_length, 0.54 * cantle_h)
+_pommel = box(0.36 * seat_width, 0.14 * seat_length, 0.20 * cantle_h) | bevel("all", 0.025) | rot(16, 0, 0) | move(0, -0.32 * seat_length, 0.52 * cantle_h)
+_seat_recess = cyl(0.24 * seat_width, 0.12, segs=12) | scale(1.0, 1.35, 1.0) | move(0, 0.02, 0.50)
+
+saddle_leather = _seat | add(_cantle) | add(_pommel) | cut(_seat_recess) | smooth(32) | mat("saddle_leather", color=(0.36, 0.20, 0.11), metallic=0.05, roughness=0.68)
+
+# Side armor plates, steel stirrup rings & saddle canisters
+_flank_L = box(0.08, 0.62 * seat_length, 0.32) | bevel("all", 0.018) | rot(0, 16, 0) | move(0.36 * seat_width, 0.02, 0.28)
+_flank_R = _flank_L | mirror(x)
+_canister_L = cyl(0.095 * pack_size, 0.42 * pack_size, segs=12) | bevel("top_rim", 0.015) | bevel("bottom_rim", 0.015) | rot(90, 0, 0) | move(0.46 * seat_width, 0.06, 0.32)
+_canister_R = _canister_L | mirror(x)
+_stirrup_L = torus(0.09, 0.018, segs=14) | rot(0, 90, 0) | move(0.44 * seat_width, -0.10, 0.04)
+_stirrup_R = _stirrup_L | mirror(x)
+_strap_L = box(0.03, 0.04, 0.22) | move(0.42 * seat_width, -0.10, 0.20)
+_strap_R = _strap_L | mirror(x)
+
+saddle_steel = _flank_L | add(_flank_R) | add(_canister_L) | add(_canister_R) | add(_stirrup_L) | add(_stirrup_R) | add(_strap_L) | add(_strap_R) | smooth(24) | mat("saddle_steel", color=(0.48, 0.52, 0.56), metallic=0.80, roughness=0.32)

@@ -1,0 +1,220 @@
+# Tyrannosaurus Rex — Quaternius-Calibrated Sculpted Sculta-Pipe Model (World Meters)
+# Reference: Quaternius Trex.obj (W~1.39m, H~2.57m, L~5.40m)
+
+hs = 1.0
+sn = 1.0
+jd = 1.0
+mb = 1.0
+lb = 1.0
+tl = 1.0
+fs = 1.0
+ct = 1.0
+
+def sqc(t, sq) = cos(t) * (1 + sq * sin(t) * sin(t))
+def sqs(t, sq) = sin(t) * (1 + sq * cos(t) * cos(t))
+def oval(rx, ry, cy=0, n=14, sq=0.20) = [(sqc(i * 2 * pi / n, sq) * rx, cy + sqs(i * 2 * pi / n, sq) * ry) for i in range(n)]
+def egg(rx, ry_top, ry_bot, cy=0, n=14) = [(sqc(i * 2 * pi / n, 0.18) * rx, cy + sqs(i * 2 * pi / n, 0.20) * ((ry_top + ry_bot) * 0.5) + abs(sqs(i * 2 * pi / n, 0.20)) * ((ry_top - ry_bot) * 0.5)) for i in range(n)]
+
+_sn_tip = 1.54 + 1.14 * hs * sn
+_tail_tip = -2.72 * tl
+
+# 1. Dynamic S-curved axial spine matching Trex.obj silhouette (tail dips at tip, deep pelvis/barrel chest, arched neck, angular head)
+_spine = loft([
+  (_tail_tip, oval(0.052, 0.056, 0.90, 12, 0.12)),
+  (-2.05 * tl, oval(0.145 * mb, 0.175 * mb, 1.14, 12, 0.18)),
+  (-1.15 * tl, oval(0.280 * mb, 0.340 * mb, 1.42, 12, 0.22)),
+  (-0.35, egg(0.455 * mb, 0.500 * mb, 0.560 * mb, 1.48, 14)),
+  (0.32, egg(0.440 * mb, 0.450 * mb, 0.540 * mb, 1.52, 14)),
+  (0.86, egg(0.340 * mb, 0.340 * mb, 0.400 * mb, 1.72, 14)),
+  (1.24, oval(0.285 * hs, 0.300 * hs, 1.98, 14, 0.24)),
+  (1.56, egg(0.355 * hs, 0.340 * hs, 0.320 * hs, 2.24, 14)),
+  (1.88, egg(0.290 * hs, 0.285 * hs, 0.240 * hs, 2.26, 14)),
+  (2.22 + 0.42 * (sn - 1), oval(0.220 * hs, 0.205 * hs, 2.22, 14, 0.32)),
+  (_sn_tip - 0.12 * hs, oval(0.165 * hs, 0.155 * hs, 2.18, 12, 0.28)),
+  (_sn_tip, oval(0.105 * hs, 0.095 * hs, 2.14, 12, 0.20))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+
+# 2. Cranial & thoracic sculptural volumes (brow crests, nasal bridge, masseter cheeks, dorsal ridge)
+_brow_L = loft([
+  (0.00, oval(0.055 * hs, 0.048 * hs, 0, 10, 0.2)),
+  (0.18, oval(0.095 * hs, 0.092 * hs * fs, 0.02 * hs, 10, 0.25)),
+  (0.38, oval(0.052 * hs, 0.046 * hs, 0, 10, 0.2))
+]) | rot(90, 0, 0) | rot(0, 8, -10) | move(0.215 * hs, -1.72, 2.50)
+
+_cheek_L = sphere(0.175 * hs, segs=12) | scale(0.95, 1.45, 0.90) | move(0.225 * hs, -1.68, 2.14)
+
+_nasal_bridge = sweep(
+  oval(0.090 * hs, 0.068 * hs * fs, 0, 10, 0.26),
+  [(0, -1.85, 2.46), (0, -(_sn_tip - 0.12 * hs), 2.30)],
+  scale_end=0.68
+)
+
+_dorsal_ridge = sweep(
+  oval(0.080 * mb, 0.110 * fs, 0, 10, 0.25),
+  bezier([
+    (0, 1.65 * tl, 1.24),
+    (0, 0.45, 1.88),
+    (0, -0.45, 2.02),
+    (0, -1.25, 2.22)
+  ], segs=14),
+  scale_end=0.55
+)
+
+_pectoral_keel = sphere(0.32 * mb, segs=12) | scale(0.88, 1.45, 0.92) | move(0, -0.58, 1.42)
+
+# 3. Muscular Z-bent digitigrade hind leg (+X left side, wide Trex.obj stance X~0.44m)
+_hip_haunch_L = sphere(0.28 * lb, segs=12) | scale(0.88, 1.25, 1.18) | move(0.35 * lb, 0.08, 1.56)
+
+_thigh_L = sweep(
+  oval(0.225 * lb, 0.295 * lb, 0, 12, 0.22),
+  [(0.38 * lb, 0.08, 1.56), (0.45 * lb, -0.22, 1.22), (0.45 * lb, -0.40, 0.96)],
+  scale_end=0.70
+)
+_knee_patella_L = sphere(0.185 * lb, segs=10) | scale(0.92, 1.15, 1.10) | move(0.45 * lb, -0.38, 0.96)
+
+_calf_L = sweep(
+  oval(0.165 * lb, 0.205 * lb, 0, 12, 0.20),
+  [(0.45 * lb, -0.38, 0.98), (0.45 * lb, -0.10, 0.72), (0.44 * lb, 0.18, 0.46)],
+  scale_end=0.62
+)
+
+_instep_L = sweep(
+  oval(0.105 * lb, 0.125 * lb, 0, 10, 0.20),
+  [(0.44 * lb, 0.16, 0.48), (0.44 * lb, -0.02, 0.24), (0.44 * lb, -0.18, 0.10)],
+  scale_end=0.95
+)
+
+# Sculpted 3-toed broad theropod foot pad (min thickness >= 0.06m so voxel remesh fuses cleanly)
+_foot_heel_L = sphere(0.135 * lb, segs=10) | scale(1.15, 1.35, 0.56) | move(0.44 * lb, -0.14, 0.08)
+_toe_c_L = sweep(oval(0.068 * lb, 0.062 * lb, 0, 10, 0.22), [(0.44 * lb, -0.14, 0.068), (0.44 * lb, -0.52 * lb, 0.062)], scale_end=0.82)
+_toe_i_L = sweep(oval(0.060 * lb, 0.056 * lb, 0, 10, 0.22), [(0.38 * lb, -0.14, 0.064), (0.28 * lb, -0.44 * lb, 0.058)], scale_end=0.82)
+_toe_o_L = sweep(oval(0.060 * lb, 0.056 * lb, 0, 10, 0.22), [(0.50 * lb, -0.14, 0.064), (0.60 * lb, -0.44 * lb, 0.058)], scale_end=0.82)
+
+_leg_L = (
+  _hip_haunch_L
+  | add(_thigh_L)
+  | add(_knee_patella_L)
+  | add(_calf_L)
+  | add(_instep_L)
+  | add(_foot_heel_L)
+  | add(_toe_c_L)
+  | add(_toe_i_L)
+  | add(_toe_o_L)
+)
+
+# 4. Sculpted bent theropod forelimb (+X left side: muscular shoulder -> rear elbow -> forward forearm -> 2 splayed digits)
+_shoulder_L = sphere(0.14 * lb, segs=10) | scale(0.85, 1.15, 1.1) | move(0.32 * lb, -0.86, 1.56)
+_upper_arm_L = sweep(oval(0.082 * lb, 0.095 * lb, 0, 10, 0.18), [(0.32 * lb, -0.86, 1.56), (0.37 * lb, -0.74, 1.32)], scale_end=0.80)
+_forearm_L = sweep(oval(0.068 * lb, 0.072 * lb, 0, 10, 0.18), [(0.37 * lb, -0.74, 1.32), (0.35 * lb, -1.04, 1.16)], scale_end=0.76)
+_hand_dig1_L = sweep(oval(0.044 * lb, 0.044 * lb, 0, 8, 0.15), [(0.34 * lb, -1.02, 1.16), (0.32 * lb, -1.16, 1.06)], scale_end=0.65)
+_hand_dig2_L = sweep(oval(0.044 * lb, 0.044 * lb, 0, 8, 0.15), [(0.36 * lb, -1.02, 1.16), (0.40 * lb, -1.15, 1.08)], scale_end=0.65)
+_arm_L = _shoulder_L | add(_upper_arm_L) | add(_forearm_L) | add(_hand_dig1_L) | add(_hand_dig2_L)
+
+# 5. Mouth opening, eye sockets & surface-piercing nostrils
+_lip_y = 2.09
+_pal_len = 1.06 * hs * sn
+_pal_front = _sn_tip + 0.12
+_palate_cut = box(0.76 * hs, _pal_len, 0.34 * hs) | move(0, -(_pal_front - _pal_len * 0.5), _lip_y - 0.17 * hs)
+_eye_y = -1.78
+_eye_z = 2.34
+_eye_cut_L = sphere(0.078 * hs, segs=12) | scale(1.25, 1.15, 0.95) | move(0.285 * hs, _eye_y, _eye_z)
+_naris_cut_L = sphere(0.036 * hs, segs=10) | scale(1.9, 1.35, 0.95) | move(0.148 * hs, -(_sn_tip - 0.16 * hs * sn), 2.25)
+
+# Fuse muscle blocks smoothly via voxel remesh + QEM decimation, then slice crisp mouth & sockets
+_fused_body = (
+  _spine
+  | add(_pectoral_keel)
+  | add(_dorsal_ridge)
+  | add(_nasal_bridge)
+  | add(_brow_L | mirror(x))
+  | add(_cheek_L | mirror(x))
+  | add(_leg_L | mirror(x))
+  | add(_arm_L | mirror(x))
+  | remesh(voxel_size=0.046)
+  | decimate(ratio=0.38)
+)
+
+body__skin__hull = (
+  _fused_body
+  | cut(_palate_cut)
+  | cut(_eye_cut_L | mirror(x))
+  | cut(_naris_cut_L | mirror(x))
+  | smooth(48)
+  | mat("skin", color=(0.30, 0.46, 0.24), roughness=0.72)
+)
+
+# 6. Crisp predatory eyes nested deep in orbital sockets
+head__eye__eye_L = sphere(0.062 * hs, segs=12) | scale(0.84, 1.06, 0.94) | move(0.248 * hs, _eye_y, _eye_z) | smooth(45) | mat("eye", color=(0.95, 0.72, 0.16), roughness=0.14)
+head__eye__eye_R = sphere(0.062 * hs, segs=12) | scale(0.84, 1.06, 0.94) | move(-0.248 * hs, _eye_y, _eye_z) | smooth(45) | mat("eye", color=(0.95, 0.72, 0.16), roughness=0.14)
+
+# 7. Articulated lower mandible matching angular cranium
+_jaw_z0 = 1.56
+_jaw_y0 = 2.02
+_jaw_z1 = _sn_tip - 0.05 * hs * sn
+_jaw_y1 = 1.96
+_mand_raw = loft([
+  (_jaw_z0, oval(0.205 * hs, 0.115 * jd * hs, _jaw_y0, 12, 0.24)),
+  (_jaw_z0 + 0.22 * hs, oval(0.235 * hs, 0.130 * jd * hs, _jaw_y0 - 0.025, 12, 0.30)),
+  (_jaw_z0 + 0.56 * hs * sn, oval(0.180 * hs, 0.105 * jd * hs, _jaw_y0 - 0.045, 12, 0.32)),
+  (_jaw_z1, oval(0.095 * hs, 0.068 * jd * hs, _jaw_y1 - 0.015, 12, 0.24)),
+  (_jaw_z1 + 0.03, oval(0.046 * hs, 0.036 * jd * hs, _jaw_y1 - 0.015, 12, 0.16))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+_jaw_trough = loft([
+  (_jaw_z0 + 0.20 * hs, oval(0.145 * hs, 0.068 * jd * hs, _jaw_y0 + 0.030, 10, 0.2)),
+  (_jaw_z1 - 0.10 * hs * sn, oval(0.062 * hs, 0.050 * jd * hs, _jaw_y1 + 0.032, 10, 0.2))
+]) | rot(90, 0, 0)
+jaw__skin__mandible = _mand_raw | cut(_jaw_trough) | smooth(44) | mat("skin", color=(0.46, 0.54, 0.32), roughness=0.76)
+
+# 8. Single-shell upper & lower tooth arcades with curved killer fangs
+_u_tooth = cone(0.024 * hs * ct, 0.002, 0.102 * hs * ct, segs=6) | rot(180, 0, 0)
+_u_zRim = _lip_y + 0.040
+_u_bar = tube([
+  (0.195 * hs, -1.82, _u_zRim),
+  (0.084 * hs, -(_jaw_z1 - 0.06), _u_zRim),
+  (-0.084 * hs, -(_jaw_z1 - 0.06), _u_zRim),
+  (-0.195 * hs, -1.82, _u_zRim)
+], r=0.026 * hs)
+_u_pts_L = [(0.195 * hs - i * 0.016 * hs, -(1.85 + i * 0.094 * hs * sn), _u_zRim - 0.046 * hs * ct) for i in range(8)]
+_u_pts_R = [(-0.195 * hs + i * 0.016 * hs, -(1.85 + i * 0.094 * hs * sn), _u_zRim - 0.046 * hs * ct) for i in range(8)]
+head__bone__teeth = _u_bar | add(_u_tooth, at=_u_pts_L) | add(_u_tooth, at=_u_pts_R) | smooth(30) | mat("bone", color=(0.94, 0.90, 0.78), roughness=0.40)
+
+_l_tooth = cone(0.019 * hs * ct, 0.002, 0.084 * hs * ct, segs=6)
+_l_rim = _jaw_y1 + 0.022
+_l_bar = tube([
+  (0.160 * hs, -1.88, _l_rim),
+  (0.070 * hs, -(_jaw_z1 - 0.07), _l_rim),
+  (-0.070 * hs, -(_jaw_z1 - 0.07), _l_rim),
+  (-0.160 * hs, -1.88, _l_rim)
+], r=0.022 * hs)
+_l_pts_L = [(0.160 * hs - i * 0.014 * hs, -(1.90 + i * 0.090 * hs * sn), _l_rim + 0.032 * hs * ct) for i in range(7)]
+_l_pts_R = [(-0.160 * hs + i * 0.014 * hs, -(1.90 + i * 0.090 * hs * sn), _l_rim + 0.032 * hs * ct) for i in range(7)]
+jaw__bone__teeth = _l_bar | add(_l_tooth, at=_l_pts_L) | add(_l_tooth, at=_l_pts_R) | smooth(30) | mat("bone", color=(0.94, 0.90, 0.78), roughness=0.40)
+
+# 9. Left & right pedal claws anchored cleanly inside splayed toe tips
+_claw = cone(0.036 * ct, 0.004, 0.165 * ct, segs=8) | rot(86, 0, 0)
+_foot_pts_L = [
+  (0.28 * lb, -0.44 * lb, 0.056),
+  (0.44 * lb, -0.52 * lb, 0.060),
+  (0.60 * lb, -0.44 * lb, 0.056)
+]
+_foot_bar_L = tube([(0.27 * lb, -0.38 * lb, 0.056), (0.44 * lb, -0.47 * lb, 0.060), (0.61 * lb, -0.38 * lb, 0.056)], r=0.032)
+body__bone__claws_L = _foot_bar_L | add(_claw, at=_foot_pts_L) | smooth(25) | mat("bone", color=(0.24, 0.22, 0.20), roughness=0.46)
+
+_foot_pts_R = [
+  (-0.28 * lb, -0.44 * lb, 0.056),
+  (-0.44 * lb, -0.52 * lb, 0.060),
+  (-0.60 * lb, -0.44 * lb, 0.056)
+]
+_foot_bar_R = tube([(-0.27 * lb, -0.38 * lb, 0.056), (-0.44 * lb, -0.47 * lb, 0.060), (-0.61 * lb, -0.38 * lb, 0.056)], r=0.032)
+body__bone__claws_R = _foot_bar_R | add(_claw, at=_foot_pts_R) | smooth(25) | mat("bone", color=(0.24, 0.22, 0.20), roughness=0.46)
+
+# 10. Palate & fleshy tongue
+head__mouth__palate = loft([
+  (_jaw_z0 + 0.18 * hs, oval(0.175 * hs, 0.030 * hs, _lip_y + 0.022, 10, 0.2)),
+  (_jaw_z1 - 0.10 * hs * sn, oval(0.080 * hs, 0.020 * hs, _lip_y + 0.022, 10, 0.2))
+]) | rot(90, 0, 0) | smooth(40) | mat("mouth", color=(0.56, 0.20, 0.22), roughness=0.35)
+
+jaw__mouth__tongue = loft([
+  (_jaw_z0 + 0.22 * hs, oval(0.110 * hs, 0.036 * hs, _jaw_y0 - 0.012, 10, 0.1)),
+  (_jaw_z1 - 0.18 * hs * sn, oval(0.044 * hs, 0.018 * hs, _jaw_y1 + 0.026, 10, 0.1))
+]) | rot(90, 0, 0) | subsurf(levels=1) | smooth(42) | mat("mouth", color=(0.74, 0.28, 0.34), roughness=0.28)

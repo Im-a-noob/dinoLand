@@ -16,6 +16,7 @@ import {
   updateSculptedTexturesAnisotropy,
 } from './dinoModel';
 import { createPrehistoricSkyEnvironment } from './studio/hdrEnvironments';
+import { LAGOON_CENTER, RIDGE_CENTER } from './terrain';
 
 interface WebGL2TimerQueryExt {
   TIME_ELAPSED_EXT: number;
@@ -65,22 +66,22 @@ const _sunUp = new THREE.Vector3()
   .normalize();
 const _snappedFocus = new THREE.Vector3();
 
-// Biome atmosphere color targets (module-scoped scratch — zero per-frame GC)
-const _baseFogColor = new THREE.Color('#D1E3EA');
-const _coastFogColor = new THREE.Color('#C8E5EE');
-const _ridgeFogColor = new THREE.Color('#BFB2A8');
-const _baseZenithColor = new THREE.Color('#2B6CB8');
-const _coastZenithColor = new THREE.Color('#2374C4');
-const _ridgeZenithColor = new THREE.Color('#3D4E68');
-const _baseHorizonColor = new THREE.Color('#DDE9EE');
-const _coastHorizonColor = new THREE.Color('#D6EEF2');
-const _ridgeHorizonColor = new THREE.Color('#D4B59E');
-const _baseSunColor = new THREE.Color('#FFE7BD');
-const _ridgeSunColor = new THREE.Color('#FFD19E');
-const _baseHemiSky = new THREE.Color('#A8D8F8');
-const _ridgeHemiSky = new THREE.Color('#C4B8B0');
-const _baseHemiGround = new THREE.Color('#465C3A');
-const _ridgeHemiGround = new THREE.Color('#5A3D30');
+// Biome atmosphere color targets (bright kid-friendly storybook palette)
+const _baseFogColor = new THREE.Color('#CBEBF7');
+const _coastFogColor = new THREE.Color('#C4F0F7');
+const _ridgeFogColor = new THREE.Color('#D4C6BA');
+const _baseZenithColor = new THREE.Color('#2589E6');
+const _coastZenithColor = new THREE.Color('#1E96E8');
+const _ridgeZenithColor = new THREE.Color('#426B9E');
+const _baseHorizonColor = new THREE.Color('#D6F3FF');
+const _coastHorizonColor = new THREE.Color('#D2F7FA');
+const _ridgeHorizonColor = new THREE.Color('#E8D3BE');
+const _baseSunColor = new THREE.Color('#FFF0CC');
+const _ridgeSunColor = new THREE.Color('#FFE0B8');
+const _baseHemiSky = new THREE.Color('#BEE6FF');
+const _ridgeHemiSky = new THREE.Color('#D6E0EB');
+const _baseHemiGround = new THREE.Color('#699C58');
+const _ridgeHemiGround = new THREE.Color('#756654');
 
 const _targetFog = new THREE.Color();
 const _targetZenith = new THREE.Color();
@@ -89,31 +90,67 @@ const _targetSunCol = new THREE.Color();
 const _targetHemiSky = new THREE.Color();
 const _targetHemiGround = new THREE.Color();
 
+const _dawnFogColor = new THREE.Color('#E8BFB2');
+const _dawnZenithColor = new THREE.Color('#47629E');
+const _dawnHorizonColor = new THREE.Color('#F5C6A5');
+const _dawnSunColor = new THREE.Color('#FFC692');
+const _dawnHemiSky = new THREE.Color('#E8B8A8');
+
+const _duskFogColor = new THREE.Color('#DF9D85');
+const _duskZenithColor = new THREE.Color('#344178');
+const _duskHorizonColor = new THREE.Color('#F49E72');
+const _duskSunColor = new THREE.Color('#FFA26B');
+const _duskHemiSky = new THREE.Color('#C88884');
+
+const _nightFogColor = new THREE.Color('#132238');
+const _nightZenithColor = new THREE.Color('#091326');
+const _nightHorizonColor = new THREE.Color('#1B3252');
+const _nightMoonColor = new THREE.Color('#A8CCFA');
+const _nightHemiSky = new THREE.Color('#4A6F9E');
+const _nightHemiGround = new THREE.Color('#192422');
+
+const _rainFogColor = new THREE.Color('#8CA0AD');
+const _rainZenithColor = new THREE.Color('#4F6475');
+const _rainHorizonColor = new THREE.Color('#9FB2BE');
+const _rainHemiSky = new THREE.Color('#8BA2B2');
+
+const _dynSunDir = new THREE.Vector3();
+const _dynMoonDir = new THREE.Vector3();
+const _activeLightDir = new THREE.Vector3();
+const _dynSunRight = new THREE.Vector3();
+const _dynSunUp = new THREE.Vector3();
+
 interface SkyDomeBundle {
   mesh: THREE.Mesh;
   geometry: THREE.SphereGeometry;
   material: THREE.ShaderMaterial;
   uniforms: {
     uSunDir: { value: THREE.Vector3 };
+    uMoonDir: { value: THREE.Vector3 };
     uZenithColor: { value: THREE.Color };
     uHorizonColor: { value: THREE.Color };
     uGroundColor: { value: THREE.Color };
     uSunColor: { value: THREE.Color };
     uTime: { value: number };
+    uNightFactor: { value: number };
+    uRainFactor: { value: number };
   };
 }
 
 function createPrehistoricSkyDome(): SkyDomeBundle {
   const uniforms = {
     uSunDir: { value: WORLD_SUN_DIRECTION.clone() },
+    uMoonDir: { value: WORLD_SUN_DIRECTION.clone().negate() },
     uZenithColor: { value: _baseZenithColor.clone() },
     uHorizonColor: { value: _baseHorizonColor.clone() },
     uGroundColor: { value: new THREE.Color('#3C5745') },
     uSunColor: { value: new THREE.Color('#FFF0C8') },
     uTime: { value: 0 },
+    uNightFactor: { value: 0 },
+    uRainFactor: { value: 0 },
   };
 
-  const geometry = new THREE.SphereGeometry(290, 28, 18);
+  const geometry = new THREE.SphereGeometry(520, 28, 18);
   const material = new THREE.ShaderMaterial({
     uniforms,
     side: THREE.BackSide,
@@ -129,11 +166,14 @@ function createPrehistoricSkyDome(): SkyDomeBundle {
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uSunDir;
+      uniform vec3 uMoonDir;
       uniform vec3 uZenithColor;
       uniform vec3 uHorizonColor;
       uniform vec3 uGroundColor;
       uniform vec3 uSunColor;
       uniform float uTime;
+      uniform float uNightFactor;
+      uniform float uRainFactor;
       varying vec3 vSkyDir;
 
       // Lightweight procedural 2-octave cirrus wisp field (zero texture fetches)
@@ -177,25 +217,46 @@ function createPrehistoricSkyDome(): SkyDomeBundle {
         float mieWide = pow(sunDot, 5.0) * 0.24;
         float mieTight = pow(sunDot, 48.0) * 0.42;
         float sunDisc = smoothstep(0.9972, 0.9993, sunDot) * 2.1;
-        sky += uSunColor * (mieWide + mieTight) * smoothstep(-0.08, 0.14, elev);
-        sky += vec3(1.0, 0.97, 0.88) * sunDisc * smoothstep(-0.02, 0.06, elev);
+        float sunVis = (1.0 - uNightFactor * 0.88) * (1.0 - uRainFactor * 0.75);
+        sky += uSunColor * (mieWide + mieTight) * smoothstep(-0.08, 0.14, elev) * sunVis;
+        sky += vec3(1.0, 0.97, 0.88) * sunDisc * smoothstep(-0.02, 0.06, elev) * sunVis;
 
-        // Subtle high-altitude drifting cirrus clouds catching golden-hour edges
+        // Moonlight disc & soft silver halo + gentle stars at night
+        float moonVis = uNightFactor * (1.0 - uRainFactor * 0.82);
+        if (moonVis > 0.01) {
+          float moonDot = max(dot(dir, normalize(uMoonDir)), 0.0);
+          float moonHalo = pow(moonDot, 14.0) * 0.24;
+          float moonDisc = smoothstep(0.9978, 0.9992, moonDot) * 1.45;
+          sky += vec3(0.76, 0.88, 1.0) * (moonHalo + moonDisc) * smoothstep(-0.04, 0.10, elev) * moonVis;
+
+          if (elev > 0.08) {
+            vec2 starCell = floor(dir.xz / (elev + 0.22) * 52.0);
+            float starSeed = hash21(starCell);
+            if (starSeed > 0.986) {
+              float twinkle = 0.65 + 0.35 * sin(uTime * 2.2 + starSeed * 62.0);
+              sky += vec3(0.88, 0.94, 1.0) * twinkle * smoothstep(0.08, 0.35, elev) * moonVis * 0.85;
+            }
+          }
+        }
+
+        // Subtle high-altitude drifting cirrus clouds catching golden-hour / moonlit edges
         if (elev > 0.04) {
           vec2 cloudUv = dir.xz / (elev + 0.16) * 0.85;
           cloudUv += vec2(uTime * 0.0085, uTime * 0.0042);
           float c1 = vnoise(cloudUv * 2.2);
           float c2 = vnoise(cloudUv * 4.8 + vec2(3.1, -1.7));
           float cloudField = c1 * 0.65 + c2 * 0.35;
-          float cloudMask = smoothstep(0.56, 0.84, cloudField)
+          float cloudMask = smoothstep(0.56 - uRainFactor * 0.18, 0.84 - uRainFactor * 0.14, cloudField)
             * smoothstep(0.04, 0.24, elev)
             * smoothstep(0.96, 0.52, elev);
-          vec3 cloudLit = mix(
+          vec3 dayCloudLit = mix(
             vec3(0.95, 0.97, 1.0),
             vec3(1.0, 0.92, 0.78),
             pow(sunDot, 2.2) * 0.72 + 0.18
           );
-          sky = mix(sky, cloudLit, cloudMask * 0.48);
+          vec3 cloudLit = mix(dayCloudLit, vec3(0.24, 0.32, 0.45), uNightFactor * 0.82);
+          cloudLit = mix(cloudLit, vec3(0.46, 0.53, 0.60), uRainFactor * 0.65);
+          sky = mix(sky, cloudLit, cloudMask * (0.48 + uRainFactor * 0.22));
         }
 
         gl_FragColor = vec4(sky, 1.0);
@@ -268,33 +329,102 @@ export function createDownscaledGroundTexture(
   scale: TextureScale,
   anisotropy: number,
 ): THREE.CanvasTexture {
-  const size = scale === 1 ? 256 : scale === 0.5 ? 128 : 64;
+  const size = scale === 1 ? 512 : scale === 0.5 ? 256 : 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#ffffff';
+  // Bright warm-neutral painterly base so vertex & biome colors look crisp and joyful
+  ctx.fillStyle = '#F4F7EC';
   ctx.fillRect(0, 0, size, size);
 
-  // Deterministic grain pattern so quality switches never flicker randomly
   let seed = 4219;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-  const specks = Math.round(3600 * scale * scale);
-  for (let i = 0; i < specks; i++) {
-    const x = Math.floor(rand() * size);
-    const y = Math.floor(rand() * size);
-    const shade = 232 + Math.floor(rand() * 23);
-    ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
-    ctx.fillRect(x, y, 2, 2);
+
+  // Soft seamless radial watercolor meadow clouds (zero harsh pixel noise)
+  const cloudCount = Math.round(42 * (size / 256));
+  for (let i = 0; i < cloudCount; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = (18 + rand() * 34) * (size / 256);
+    const warm = rand() > 0.48;
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        const px = x + ox * size;
+        const py = y + oy * size;
+        if (px < -r || px > size + r || py < -r || py > size + r) continue;
+        const grad = ctx.createRadialGradient(px, py, 0, px, py, r);
+        if (warm) {
+          grad.addColorStop(0, 'rgba(248, 246, 224, 0.28)');
+          grad.addColorStop(1, 'rgba(248, 246, 224, 0)');
+        } else {
+          grad.addColorStop(0, 'rgba(218, 238, 198, 0.28)');
+          grad.addColorStop(1, 'rgba(218, 238, 198, 0)');
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Stylized curved painterly grass tuft brushstrokes (wrapped seamlessly)
+  const tuftCount = Math.round(160 * (size / 256));
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(1.2, 2.0 * (size / 256));
+  for (let i = 0; i < tuftCount; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const h = (5 + rand() * 7) * (size / 256);
+    const lightStroke = rand() > 0.4;
+    ctx.strokeStyle = lightStroke
+      ? 'rgba(252, 255, 236, 0.38)'
+      : 'rgba(182, 214, 152, 0.34)';
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        const px = x + ox * size;
+        const py = y + oy * size;
+        if (px < -h || px > size + h || py < -h || py > size + h) continue;
+        for (let b = -1; b <= 1; b++) {
+          ctx.beginPath();
+          ctx.moveTo(px + b * (2.2 * (size / 256)), py);
+          ctx.quadraticCurveTo(
+            px + b * (3.6 * (size / 256)),
+            py - h * 0.65,
+            px + b * (4.8 * (size / 256)),
+            py - h,
+          );
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // Subtle storybook wildflower & clover dots for friendly close-up charm
+  const flowerCount = Math.round(28 * (size / 256));
+  const flowerPalette = [
+    'rgba(255, 252, 240, 0.55)',
+    'rgba(254, 240, 138, 0.52)',
+    'rgba(253, 186, 196, 0.42)',
+  ];
+  for (let i = 0; i < flowerCount; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = (1.1 + rand() * 1.1) * (size / 256);
+    ctx.fillStyle = flowerPalette[i % flowerPalette.length];
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 22);
+  tex.repeat.set(44, 44);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.max(1, anisotropy);
   tex.needsUpdate = true;
@@ -346,16 +476,21 @@ export class WebGLRenderCore {
   private container: HTMLElement;
   private qualityTier: QualityTier;
   private textureScale: TextureScale;
-  private cullDistance = 96;
-  private lodDistance = 42;
+  private cullDistance = 130;
+  private lodDistance = 54;
   private activeAnisotropy = 4;
   private activeShadowMapSize = 2048;
   private activeShadowFrustumHalf = 38;
-  private baseFogDensity = 0.0046;
+  private baseFogDensity = 0.0018;
 
   // Dynamic downscalable textures, sky dome & procedural HDR IBL owned by WebGLRenderCore
   private envRT: THREE.WebGLRenderTarget;
   private skyDome: SkyDomeBundle;
+  private rainLines: THREE.LineSegments;
+  private rainGeo: THREE.BufferGeometry;
+  private rainMat: THREE.LineBasicMaterial;
+  private rainOffsets: Float32Array;
+  private rainCount: number;
   private groundTexture: THREE.CanvasTexture;
   private contactShadowTexture: THREE.CanvasTexture;
   private onGroundTextureSwap?: (tex: THREE.CanvasTexture) => void;
@@ -452,10 +587,42 @@ export class WebGLRenderCore {
     this.scene.background = _baseFogColor.clone();
     this.scene.fog = new THREE.FogExp2(_baseFogColor.getHex(), this.baseFogDensity);
 
-    this.camera = new THREE.PerspectiveCamera(56, width / height, 0.25, 380);
+    this.camera = new THREE.PerspectiveCamera(56, width / height, 0.25, 640);
 
     this.skyDome = createPrehistoricSkyDome();
     this.scene.add(this.skyDome.mesh);
+
+    // Lightweight 3D Rain Streak System (toggled smoothly when raining)
+    this.rainCount = initialQuality === 'lite' ? 180 : 380;
+    this.rainOffsets = new Float32Array(this.rainCount * 3);
+    const rainPos = new Float32Array(this.rainCount * 6);
+    for (let i = 0; i < this.rainCount; i++) {
+      const rx = (Math.random() - 0.5) * 44;
+      const ry = Math.random() * 24;
+      const rz = (Math.random() - 0.5) * 44;
+      this.rainOffsets[i * 3] = rx;
+      this.rainOffsets[i * 3 + 1] = ry;
+      this.rainOffsets[i * 3 + 2] = rz;
+      rainPos[i * 6] = rx;
+      rainPos[i * 6 + 1] = ry;
+      rainPos[i * 6 + 2] = rz;
+      rainPos[i * 6 + 3] = rx - 0.14;
+      rainPos[i * 6 + 4] = ry - 0.95;
+      rainPos[i * 6 + 5] = rz - 0.08;
+    }
+    this.rainGeo = new THREE.BufferGeometry();
+    this.rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+    this.rainMat = new THREE.LineBasicMaterial({
+      color: '#D8ECFA',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.rainLines = new THREE.LineSegments(this.rainGeo, this.rainMat);
+    this.rainLines.frustumCulled = false;
+    this.rainLines.visible = false;
+    this.rainLines.name = 'prehistoric_rain_streaks';
+    this.scene.add(this.rainLines);
 
     // Procedural sunlit Prehistoric Sky-Dome PMREM IBL (consistent on hardware & software WebGL)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -492,8 +659,8 @@ export class WebGLRenderCore {
     this.scene.add(this.rimLight);
 
     // 4. Local Volcanic Ember Glow over Basalt Ridge (non-shadow-casting, zero shadow pass cost)
-    this.volcanicGlowLight = new THREE.PointLight('#FF6B24', 3.4, 58, 1.55);
-    this.volcanicGlowLight.position.set(46, 13.5, -42);
+    this.volcanicGlowLight = new THREE.PointLight('#FF6B24', 3.6, 105, 1.45);
+    this.volcanicGlowLight.position.set(RIDGE_CENTER.x, 19.5, RIDGE_CENTER.z);
     this.scene.add(this.volcanicGlowLight);
 
     // Create or reuse preloaded downscaled procedural textures
@@ -756,25 +923,58 @@ export class WebGLRenderCore {
     camZ: number,
     elapsed: number,
     dt: number,
+    envState?: { timeOfDay: number; rainIntensity: number },
   ): void {
-    // 1. Texel-snapped sun shadow focus in orthographic light space
+    const timeOfDay = envState?.timeOfDay ?? 0.34;
+    const rainIntensity = THREE.MathUtils.clamp(envState?.rainIntensity ?? 0, 0, 1);
+
+    // Sun angle across sky: 0.0=midnight, 0.25=dawn, 0.5=noon, 0.75=dusk
+    const sunAngle = (timeOfDay - 0.25) * Math.PI * 2;
+    const sunY = Math.sin(sunAngle);
+    const sunX = Math.cos(sunAngle) * 0.84;
+    const sunZ = 0.46;
+    _dynSunDir.set(sunX, sunY, sunZ).normalize();
+    _dynMoonDir.set(-sunX, -sunY, -sunZ * 0.75).normalize();
+
+    const nightFactor = THREE.MathUtils.smoothstep(-sunY, -0.05, 0.22);
+    const dawnFactor = Math.exp(-Math.pow((timeOfDay - 0.25) / 0.08, 2));
+    const duskFactor = Math.exp(-Math.pow((timeOfDay - 0.75) / 0.08, 2));
+
+    // Active shadow-casting directional vector follows sun by day and moon by night
+    if (sunY >= -0.04) {
+      _activeLightDir.copy(_dynSunDir);
+      if (_activeLightDir.y < 0.2) {
+        _activeLightDir.y = 0.2;
+        _activeLightDir.normalize();
+      }
+    } else {
+      _activeLightDir.copy(_dynMoonDir);
+      if (_activeLightDir.y < 0.28) {
+        _activeLightDir.y = 0.28;
+        _activeLightDir.normalize();
+      }
+    }
+
+    // 1. Texel-snapped sun/moon shadow focus in orthographic light space
     if (this.activeShadowMapSize > 0) {
+      _dynSunRight.crossVectors(_sunUpWorld, _activeLightDir).normalize();
+      _dynSunUp.crossVectors(_activeLightDir, _dynSunRight).normalize();
       const texelWorldSize =
         (this.activeShadowFrustumHalf * 2) / this.activeShadowMapSize;
-      const u = focusX * _sunRight.x + focusY * _sunRight.y + focusZ * _sunRight.z;
-      const v = focusX * _sunUp.x + focusY * _sunUp.y + focusZ * _sunUp.z;
+      const u = focusX * _dynSunRight.x + focusY * _dynSunRight.y + focusZ * _dynSunRight.z;
+      const v = focusX * _dynSunUp.x + focusY * _dynSunUp.y + focusZ * _dynSunUp.z;
       const w =
-        focusX * WORLD_SUN_DIRECTION.x +
-        focusY * WORLD_SUN_DIRECTION.y +
-        focusZ * WORLD_SUN_DIRECTION.z;
+        focusX * _activeLightDir.x +
+        focusY * _activeLightDir.y +
+        focusZ * _activeLightDir.z;
       const snappedU = Math.round(u / texelWorldSize) * texelWorldSize;
       const snappedV = Math.round(v / texelWorldSize) * texelWorldSize;
 
       _snappedFocus
         .set(0, 0, 0)
-        .addScaledVector(_sunRight, snappedU)
-        .addScaledVector(_sunUp, snappedV)
-        .addScaledVector(WORLD_SUN_DIRECTION, w);
+        .addScaledVector(_dynSunRight, snappedU)
+        .addScaledVector(_dynSunUp, snappedV)
+        .addScaledVector(_activeLightDir, w);
     } else {
       _snappedFocus.set(focusX, focusY, focusZ);
     }
@@ -782,51 +982,85 @@ export class WebGLRenderCore {
     this.sunLight.target.position.copy(_snappedFocus);
     this.sunLight.position
       .copy(_snappedFocus)
-      .addScaledVector(WORLD_SUN_DIRECTION, WORLD_SUN_DISTANCE);
+      .addScaledVector(_activeLightDir, WORLD_SUN_DISTANCE);
     this.sunLight.target.updateMatrixWorld();
 
     // 2. Keep sky dome centered around camera XZ & advance slow cirrus cloud drift
     this.skyDome.mesh.position.set(camX, 0, camZ);
     this.skyDome.uniforms.uTime.value = elapsed;
+    this.skyDome.uniforms.uSunDir.value.copy(_dynSunDir);
+    this.skyDome.uniforms.uMoonDir.value.copy(_dynMoonDir);
+    this.skyDome.uniforms.uNightFactor.value = nightFactor;
+    this.skyDome.uniforms.uRainFactor.value = rainIntensity;
 
-    // 3. Organic volcanic ember pulse over Basalt Ridge
+    // 3. Organic volcanic ember pulse over Basalt Ridge (brighter at night)
     this.volcanicGlowLight.intensity =
-      3.1 + Math.sin(elapsed * 2.15) * 0.65 + Math.sin(elapsed * 5.4) * 0.25;
+      (3.1 + nightFactor * 1.4) +
+      Math.sin(elapsed * 2.15) * 0.65 +
+      Math.sin(elapsed * 5.4) * 0.25;
 
-    // 4. Smooth biome-reactive atmospheric color & fog density modulation
-    const ridgeDist = Math.hypot(focusX - 46, focusZ + 42);
-    const ridgeWeight = THREE.MathUtils.clamp(1 - (ridgeDist - 16) / 34, 0, 1);
+    // 4. Smooth biome + time-of-day + weather atmospheric modulation
+    const ridgeDist = Math.hypot(focusX - RIDGE_CENTER.x, focusZ - RIDGE_CENTER.z);
+    const ridgeWeight = THREE.MathUtils.clamp(1 - (ridgeDist - 32) / 68, 0, 1);
 
-    const lagDist = Math.hypot(focusX + 14, focusZ - 12);
+    const lagDist = Math.hypot(focusX - LAGOON_CENTER.x, focusZ - LAGOON_CENTER.z);
     const coastDist = Math.hypot(focusX, focusZ);
     const waterWeight = Math.max(
-      THREE.MathUtils.clamp(1 - (lagDist - 12) / 24, 0, 1),
-      THREE.MathUtils.clamp((coastDist - 68) / 28, 0, 1),
+      THREE.MathUtils.clamp(1 - (lagDist - 24) / 48, 0, 1),
+      THREE.MathUtils.clamp((coastDist - 138) / 52, 0, 1),
     );
 
     _targetFog
       .copy(_baseFogColor)
       .lerp(_coastFogColor, waterWeight * 0.7)
-      .lerp(_ridgeFogColor, ridgeWeight * 0.85);
+      .lerp(_ridgeFogColor, ridgeWeight * 0.85)
+      .lerp(_dawnFogColor, dawnFactor * 0.75)
+      .lerp(_duskFogColor, duskFactor * 0.82)
+      .lerp(_nightFogColor, nightFactor * 0.92)
+      .lerp(_rainFogColor, rainIntensity * 0.58 * (1 - nightFactor * 0.45));
     _targetZenith
       .copy(_baseZenithColor)
       .lerp(_coastZenithColor, waterWeight * 0.65)
-      .lerp(_ridgeZenithColor, ridgeWeight * 0.8);
+      .lerp(_ridgeZenithColor, ridgeWeight * 0.8)
+      .lerp(_dawnZenithColor, dawnFactor * 0.75)
+      .lerp(_duskZenithColor, duskFactor * 0.8)
+      .lerp(_nightZenithColor, nightFactor * 0.95)
+      .lerp(_rainZenithColor, rainIntensity * 0.55 * (1 - nightFactor * 0.4));
     _targetHorizon
       .copy(_baseHorizonColor)
       .lerp(_coastHorizonColor, waterWeight * 0.7)
-      .lerp(_ridgeHorizonColor, ridgeWeight * 0.85);
-    _targetSunCol.copy(_baseSunColor).lerp(_ridgeSunColor, ridgeWeight * 0.72);
-    _targetHemiSky.copy(_baseHemiSky).lerp(_ridgeHemiSky, ridgeWeight * 0.65);
+      .lerp(_ridgeHorizonColor, ridgeWeight * 0.85)
+      .lerp(_dawnHorizonColor, dawnFactor * 0.78)
+      .lerp(_duskHorizonColor, duskFactor * 0.84)
+      .lerp(_nightHorizonColor, nightFactor * 0.94)
+      .lerp(_rainHorizonColor, rainIntensity * 0.58 * (1 - nightFactor * 0.4));
+    _targetSunCol
+      .copy(_baseSunColor)
+      .lerp(_ridgeSunColor, ridgeWeight * 0.72)
+      .lerp(_dawnSunColor, dawnFactor * 0.8)
+      .lerp(_duskSunColor, duskFactor * 0.85)
+      .lerp(_nightMoonColor, nightFactor);
+    _targetHemiSky
+      .copy(_baseHemiSky)
+      .lerp(_ridgeHemiSky, ridgeWeight * 0.65)
+      .lerp(_dawnHemiSky, dawnFactor * 0.65)
+      .lerp(_duskHemiSky, duskFactor * 0.7)
+      .lerp(_nightHemiSky, nightFactor * 0.9)
+      .lerp(_rainHemiSky, rainIntensity * 0.5 * (1 - nightFactor * 0.4));
     _targetHemiGround
       .copy(_baseHemiGround)
-      .lerp(_ridgeHemiGround, ridgeWeight * 0.7);
+      .lerp(_ridgeHemiGround, ridgeWeight * 0.7)
+      .lerp(_nightHemiGround, nightFactor * 0.88);
 
     const blend = 1 - Math.exp(-Math.min(0.1, dt) * 2.4);
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.lerp(_targetFog, blend);
       const desiredDensity =
-        this.baseFogDensity + ridgeWeight * 0.0018 - waterWeight * 0.0005;
+        this.baseFogDensity +
+        ridgeWeight * 0.0018 -
+        waterWeight * 0.0005 +
+        rainIntensity * 0.0034 +
+        nightFactor * 0.0012;
       this.scene.fog.density += (desiredDensity - this.scene.fog.density) * blend;
     }
     if (this.scene.background instanceof THREE.Color) {
@@ -834,9 +1068,46 @@ export class WebGLRenderCore {
     }
     this.skyDome.uniforms.uZenithColor.value.lerp(_targetZenith, blend);
     this.skyDome.uniforms.uHorizonColor.value.lerp(_targetHorizon, blend);
+    this.skyDome.uniforms.uSunColor.value.lerp(_targetSunCol, blend);
     this.sunLight.color.lerp(_targetSunCol, blend);
+    this.sunLight.intensity = THREE.MathUtils.lerp(
+      this.sunLight.intensity,
+      THREE.MathUtils.lerp(2.48, 0.96, nightFactor) * (1 - rainIntensity * 0.36),
+      blend,
+    );
     this.hemiLight.color.lerp(_targetHemiSky, blend);
     this.hemiLight.groundColor.lerp(_targetHemiGround, blend);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(
+      this.hemiLight.intensity,
+      THREE.MathUtils.lerp(0.78, 0.48, nightFactor) + rainIntensity * 0.1,
+      blend,
+    );
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(
+      this.scene.environmentIntensity,
+      THREE.MathUtils.lerp(0.92, 0.44, nightFactor) * (1 - rainIntensity * 0.25),
+      blend,
+    );
+
+    // 4b. Animate 3D Rain Streaks around camera focus
+    if (rainIntensity > 0.02) {
+      this.rainLines.visible = true;
+      this.rainMat.opacity = rainIntensity * 0.46;
+      const posAttr = this.rainGeo.attributes.position as THREE.BufferAttribute;
+      const fallSpeed = 28 * dt;
+      for (let i = 0; i < this.rainCount; i++) {
+        let ry = this.rainOffsets[i * 3 + 1] - fallSpeed;
+        if (ry < -2) ry += 24;
+        this.rainOffsets[i * 3 + 1] = ry;
+        const wx = camX + this.rainOffsets[i * 3];
+        const wy = focusY + ry;
+        const wz = camZ + this.rainOffsets[i * 3 + 2];
+        posAttr.setXYZ(i * 2, wx, wy, wz);
+        posAttr.setXYZ(i * 2 + 1, wx - 0.14, wy - 0.95, wz - 0.08);
+      }
+      posAttr.needsUpdate = true;
+    } else {
+      this.rainLines.visible = false;
+    }
 
     // 5. Update Depth of Field auto-focus distance
     this.updateDepthOfFieldFocus(focusX, focusY + 1.35, focusZ, dt);
@@ -849,9 +1120,9 @@ export class WebGLRenderCore {
     updateSculptedTexturesAnisotropy(this.activeAnisotropy);
     setSculptedPartCacheTier(tier);
 
-    this.cullDistance = tier === 'ultra' ? 132 : tier === 'balanced' ? 96 : 68;
-    this.lodDistance = tier === 'ultra' ? 56 : tier === 'balanced' ? 42 : 30;
-    this.baseFogDensity = tier === 'lite' ? 0.0066 : 0.0046;
+    this.cullDistance = tier === 'ultra' ? 175 : tier === 'balanced' ? 130 : 92;
+    this.lodDistance = tier === 'ultra' ? 72 : tier === 'balanced' ? 54 : 38;
+    this.baseFogDensity = tier === 'lite' ? 0.0028 : 0.0018;
 
     if (this.capabilities.isSoftwareGl) {
       this.renderer.setPixelRatio(1);
@@ -1161,6 +1432,8 @@ export class WebGLRenderCore {
     this.envRT.dispose();
     this.skyDome.geometry.dispose();
     this.skyDome.material.dispose();
+    this.rainGeo.dispose();
+    this.rainMat.dispose();
     this.groundTexture.dispose();
     this.contactShadowTexture.dispose();
     this.renderer.dispose();

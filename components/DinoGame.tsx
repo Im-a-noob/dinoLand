@@ -3,7 +3,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { AnimatePresence, motion } from 'motion/react';
-import { Compass, RotateCcw, ScrollText } from 'lucide-react';
+import {
+  BedDouble,
+  CloudRain,
+  Compass,
+  Egg,
+  Moon,
+  RotateCcw,
+  ScrollText,
+  Search,
+  Shield,
+  Sun,
+  Swords,
+  Users,
+} from 'lucide-react';
 import {
   createPreloadedGameAssetManager,
   DinoSimEngine,
@@ -33,6 +46,7 @@ import {
 import {
   ActiveDrawer,
   ChampionSelectionOverlay,
+  CoopRoomModal,
   DesktopActionDock,
   MobileControlDeck,
   MobileTopCombatHud,
@@ -88,11 +102,22 @@ export default function DinoGame() {
     failedAssets: [],
   });
   const [copiedMetrics, setCopiedMetrics] = useState(false);
+  const [coopOpen, setCoopOpen] = useState(false);
+  const [initialRoomCode, setInitialRoomCode] = useState<string | null>(null);
   const [menuSkinPack, setMenuSkinPack] =
     useState<SkinPackId>('marvel_heroes');
   const [wardrobeFilter, setWardrobeFilter] = useState<'all' | SkinPackId>(
     'all',
   );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const roomParam = new URLSearchParams(window.location.search).get('room');
+    if (roomParam) {
+      setInitialRoomCode(roomParam.toUpperCase());
+      setCoopOpen(true);
+    }
+  }, []);
 
   // Mobile virtual joystick & touch combat state
   const joyOriginRef = useRef<{ x: number; y: number } | null>(null);
@@ -423,6 +448,12 @@ export default function DinoGame() {
       ? SKIN_CATALOG
       : SKIN_CATALOG.filter((s) => s.packId === wardrobeFilter);
 
+  const handleTogglePeaceful = () => {
+    const next = !(hud?.peacefulMode ?? saved.peacefulMode ?? true);
+    engineRef.current?.setPeacefulMode(next);
+    setSaved((prev) => ({ ...prev, peacefulMode: next }));
+  };
+
   const handleContextualTrigger = () => {
     engineRef.current?.triggerContextualAction();
   };
@@ -439,19 +470,41 @@ export default function DinoGame() {
           key: interactKey,
           clickable: true,
         }
-      : hud.canDrink
-        ? { label: 'Drink Water', key: interactKey, clickable: true }
-        : hud.canEat
-          ? { label: 'Feast on Spoils', key: interactKey, clickable: true }
-          : hud.canForage
-            ? { label: 'Forage Berries', key: interactKey, clickable: true }
-            : hud.canLayEgg
-              ? { label: 'Lay Pack Egg (20 DNA)', key: nestKey, clickable: true }
-              : hud.canBuildNest
-                ? { label: 'Build Sanctuary Nest', key: nestKey, clickable: true }
-                : hud.chaseTargetName
-                  ? { label: `Pursuing ${hud.chaseTargetName}`, key: null, clickable: false }
-                  : null
+      : hud.canCollectWildEgg
+        ? {
+            label: 'Nhặt Trứng Bí Mật',
+            key: interactKey,
+            clickable: true,
+          }
+        : hud.canEatExoticFruit
+          ? {
+              label: `Eat ${hud.nearbyExoticFruitLabel ?? 'Exotic Fruit'}`,
+              key: interactKey,
+              clickable: true,
+            }
+          : hud.canShakeTree
+            ? {
+                label: 'Húc Cây Chuối',
+                key: interactKey,
+                clickable: true,
+              }
+            : hud.canMudBath
+              ? { label: 'Mud Bath (Camouflage)', key: interactKey, clickable: true }
+              : hud.canSharpenClaws
+                ? { label: 'Sharpen Claws (+25% DMG)', key: interactKey, clickable: true }
+                : hud.canDrink
+                  ? { label: 'Drink Water', key: interactKey, clickable: true }
+                  : hud.canEat
+                    ? { label: 'Feast on Spoils', key: interactKey, clickable: true }
+                    : hud.canForage
+                      ? { label: 'Forage Berries', key: interactKey, clickable: true }
+                      : hud.canLayEgg
+                        ? { label: 'Lay Pack Egg (20 DNA)', key: nestKey, clickable: true }
+                        : hud.canBuildNest
+                          ? { label: 'Build Sanctuary Nest', key: nestKey, clickable: true }
+                          : hud.chaseTargetName
+                            ? { label: `Pursuing ${hud.chaseTargetName}`, key: null, clickable: false }
+                            : null
     : null;
 
   return (
@@ -545,6 +598,9 @@ export default function DinoGame() {
         primalSkins={primalSkins}
         unlockedMarvelCount={unlockedMarvelCount}
         allMarvelUnlocked={allMarvelUnlocked}
+        peacefulMode={hud?.peacefulMode ?? saved.peacefulMode ?? true}
+        handleTogglePeaceful={handleTogglePeaceful}
+        onOpenCoop={() => setCoopOpen(true)}
         handleSelectSpecies={handleSelectSpecies}
         handleSelectSkin={handleSelectSkin}
         handleUnlockAllMarvelSkins={handleUnlockAllMarvelSkins}
@@ -552,6 +608,45 @@ export default function DinoGame() {
         muted={muted}
         handleToggleMute={handleToggleMute}
       />
+
+      {/* KID-FRIENDLY INTERACTIVE EGG HATCH PROMPT */}
+      <AnimatePresence>
+        {hud && hud.mode === 'hatching' && (
+          <motion.div
+            key="egg-hatch-prompt"
+            initial={{ opacity: 0, y: 18, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.94 }}
+            transition={{ duration: 0.2 }}
+            className="pointer-events-auto fixed bottom-12 left-1/2 z-30 -translate-x-1/2 flex flex-col items-center gap-2.5"
+          >
+            <button
+              type="button"
+              data-hud-interactive="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                engineRef.current?.tapHatchEgg();
+              }}
+              className="rounded-full border-2 border-[#FDE047] bg-gradient-to-b from-[#D97706] to-[#92400E] px-6 py-3 font-display text-sm sm:text-base font-bold text-[#FFFBEB] shadow-[0_10px_28px_rgba(0,0,0,0.75)] transition-transform hover:scale-105 active:scale-95 whitespace-nowrap"
+            >
+              Tap the Egg to Hatch! ({hud.hatchTaps}/{hud.hatchTapsRequired})
+            </button>
+            <div className="flex items-center gap-1.5">
+              {Array.from({ length: hud.hatchTapsRequired }).map((_, idx) => (
+                <span
+                  key={idx}
+                  className={`h-2.5 w-6 rounded-full border transition-colors ${
+                    idx < hud.hatchTaps
+                      ? 'border-[#FDE047] bg-[#FACC15]'
+                      : 'border-[#8E6D43]/60 bg-[#1B130E]/85'
+                  }`}
+                />
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* UNIFIED NON-OVERLAPPING MOBILE TOP COMBAT HUD (< md) */}
       <MobileTopCombatHud
@@ -622,6 +717,139 @@ export default function DinoGame() {
             heading={hud.playerHeading}
             blips={hud.minimapBlips}
           />
+
+          {/* Compact Ad-Free Day/Night & Rain Controls */}
+          <div className="pointer-events-auto flex items-center gap-1 rounded-[3px] border border-[#8E6D43]/45 bg-[#0B0807]/85 px-1.5 py-1 text-[10.5px] font-medium text-[#E8D6B9]">
+            <button
+              type="button"
+              data-hud-interactive="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                engineRef.current?.cycleTimeOfDay();
+              }}
+              title="Switch Dawn / Day / Sunset / Night"
+              className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 capitalize hover:bg-[#221914] hover:text-[#F5C16C]"
+            >
+              {hud.timePhase === 'night' ? (
+                <Moon className="h-3 w-3 text-[#93C5FD]" />
+              ) : (
+                <Sun className="h-3 w-3 text-[#FBBF24]" />
+              )}
+              <span>{hud.timePhase}</span>
+            </button>
+            <span className="h-3 w-px bg-[#8E6D43]/35" />
+            <button
+              type="button"
+              data-hud-interactive="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                engineRef.current?.toggleRainWeather();
+              }}
+              title="Toggle Tropical Rain"
+              className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 capitalize transition-colors ${
+                hud.weather === 'rain'
+                  ? 'bg-[#163145] text-[#7DD3FC]'
+                  : 'hover:bg-[#221914] hover:text-[#F5C16C]'
+              }`}
+            >
+              <CloudRain className="h-3 w-3" />
+              <span>{hud.weather === 'rain' ? 'Rain' : 'Clear'}</span>
+            </button>
+          </div>
+
+          {/* Kid-Friendly Quick Fun Bar: Wild Egg Counter, Sniff [U], Sleep [L], Peaceful Mode */}
+          <div className="pointer-events-auto flex flex-col items-end gap-1 rounded-[3px] border border-[#8E6D43]/45 bg-[#0B0807]/88 px-2 py-1.5 text-[10.5px] font-medium text-[#E8D6B9] w-full">
+            <div className="flex w-full items-center justify-between gap-1.5 text-[10px]">
+              <span className="inline-flex items-center gap-1 text-[#FDE047] font-semibold">
+                <Egg className="h-3 w-3" />
+                Trứng: {hud.collectedWildEggs}/{hud.totalWildEggs}
+              </span>
+              <button
+                type="button"
+                data-hud-interactive="true"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleTogglePeaceful();
+                }}
+                title="Bật/Tắt Chế độ Bé Chơi an toàn"
+                className={`inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 text-[9.5px] font-semibold transition-colors ${
+                  hud.peacefulMode
+                    ? 'border-[#34D399]/55 bg-[#064E3B]/75 text-[#6EE7B7]'
+                    : 'border-[#F59E0B]/55 bg-[#451A03]/75 text-[#FDE68A]'
+                }`}
+              >
+                {hud.peacefulMode ? (
+                  <Shield className="h-2.5 w-2.5" />
+                ) : (
+                  <Swords className="h-2.5 w-2.5" />
+                )}
+                <span>{hud.peacefulMode ? 'Bé chơi' : 'Chiến đấu'}</span>
+              </button>
+            </div>
+            <div className="flex w-full items-center gap-1">
+              <button
+                type="button"
+                data-hud-interactive="true"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  engineRef.current?.triggerSniffSense();
+                }}
+                title="Đánh hơi tìm trứng & quả ngọt [U]"
+                className={`flex-1 inline-flex items-center justify-center gap-1 rounded-[2px] border px-1.5 py-1 transition-colors ${
+                  hud.sniffActive
+                    ? 'border-[#FDE047]/70 bg-[#422006]/85 text-[#FDE047]'
+                    : 'border-[#8E6D43]/40 bg-[#18110D] hover:bg-[#221914] hover:text-[#F5C16C]'
+                }`}
+              >
+                <Search className="h-3 w-3" />
+                <span>Đánh hơi [U]</span>
+              </button>
+              <button
+                type="button"
+                data-hud-interactive="true"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  engineRef.current?.toggleSleep();
+                }}
+                title="Ngủ nghỉ hồi máu [L]"
+                className={`inline-flex items-center justify-center gap-1 rounded-[2px] border px-1.5 py-1 transition-colors ${
+                  hud.isSleeping
+                    ? 'border-[#818CF8]/70 bg-[#1E1B4B]/85 text-[#C7D2FE]'
+                    : 'border-[#8E6D43]/40 bg-[#18110D] hover:bg-[#221914] hover:text-[#F5C16C]'
+                }`}
+              >
+                <BedDouble className="h-3 w-3" />
+                <span>{hud.isSleeping ? 'Dậy' : 'Ngủ [L]'}</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              data-hud-interactive="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setCoopOpen(true);
+              }}
+              title="Mở phòng chơi chung Co-op (P2P)"
+              className={`flex w-full items-center justify-center gap-1.5 rounded-[2px] border px-1.5 py-1 text-[10px] font-semibold transition-colors ${
+                hud.coop.connected
+                  ? 'border-[#38BDF8]/70 bg-[#0C2A44]/90 text-[#7DD3FC]'
+                  : 'border-[#8E6D43]/40 bg-[#18110D] text-[#D7C7B0] hover:border-[#38BDF8]/65 hover:text-[#7DD3FC]'
+              }`}
+            >
+              <Users className="h-3 w-3" />
+              <span>
+                {hud.coop.connected
+                  ? `Co-op · ${hud.coop.roomCode} (${hud.coop.peerCount} bạn)`
+                  : 'Chơi chung (Co-op)'}
+              </span>
+            </button>
+          </div>
 
           {/* Compact Right-Side Bounty Objective */}
           {hud.activeQuest && (
@@ -829,6 +1057,41 @@ export default function DinoGame() {
         stopMobileAttackHold={stopMobileAttackHold}
         engineRef={engineRef}
       />
+
+      {hud && hud.mode === 'playing' && !drawer && (
+        <button
+          type="button"
+          data-hud-interactive="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            setCoopOpen(true);
+          }}
+          className={`md:hidden fixed top-[58px] right-2.5 z-20 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-bold shadow-[0_4px_12px_rgba(0,0,0,0.7)] ${
+            hud.coop.connected
+              ? 'border-[#38BDF8]/80 bg-[#0C2A44]/95 text-[#7DD3FC]'
+              : 'border-[#8E6D43]/65 bg-[#0B0807]/90 text-[#F5E6CC]'
+          }`}
+        >
+          <Users className="h-3 w-3" />
+          <span>{hud.coop.connected ? `${hud.coop.roomCode} (${hud.coop.peerCount})` : 'Co-op'}</span>
+        </button>
+      )}
+
+      {hud && (
+        <CoopRoomModal
+          open={coopOpen}
+          coop={hud.coop}
+          initialRoomCode={initialRoomCode}
+          onJoinRoom={(code, name, mode) => {
+            void engineRef.current?.joinCoopRoom(code, name, mode);
+          }}
+          onLeaveRoom={() => engineRef.current?.leaveCoopRoom()}
+          onSendEmote={(text) => engineRef.current?.sendCoopEmote(text)}
+          onTeleportToFriend={() => engineRef.current?.teleportToCoopFriend()}
+          onClose={() => setCoopOpen(false)}
+        />
+      )}
     </main>
   );
 }

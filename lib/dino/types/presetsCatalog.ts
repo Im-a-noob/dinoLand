@@ -71,7 +71,7 @@ export const ECOLOGY_PRESETS: Record<EcologyPresetId, EcologyPresetDefinition> =
     cavityHex: '#182419',
     roughness: 0.76,
     metalness: 0.05,
-    recommendedFor: ['triceratops'],
+    recommendedFor: ['triceratops', 'titanosaurus', 'stegosaurus', 'ankylosaurus', 'parasaurolophus'],
   },
   obsidian_construct: {
     id: 'obsidian_construct',
@@ -89,6 +89,10 @@ export const ECOLOGY_PRESETS: Record<EcologyPresetId, EcologyPresetDefinition> =
       'raptor',
       'triceratops',
       'spinosaurus',
+      'titanosaurus',
+      'stegosaurus',
+      'ankylosaurus',
+      'parasaurolophus',
       'pteranodon',
       'quetzalcoatlus',
       'mosasaurus',
@@ -114,6 +118,10 @@ export const SPECIES_DEFAULT_ECOLOGY: Record<SpeciesId, EcologyPresetId> = {
   quetzalcoatlus: 'volcanic_ridge',
   mosasaurus: 'lagoon_silt',
   plesiosaurus: 'lagoon_silt',
+  titanosaurus: 'highland_moss',
+  stegosaurus: 'highland_moss',
+  ankylosaurus: 'volcanic_ridge',
+  parasaurolophus: 'highland_moss',
 };
 
 export const SPECIES_DEFAULT_BIOME: Record<SpeciesId, BiomeSmartId> = {
@@ -125,6 +133,10 @@ export const SPECIES_DEFAULT_BIOME: Record<SpeciesId, BiomeSmartId> = {
   quetzalcoatlus: 'basalt_ridge',
   mosasaurus: 'central_lagoon',
   plesiosaurus: 'central_lagoon',
+  titanosaurus: 'fern_valley',
+  stegosaurus: 'mossy_bluffs',
+  ankylosaurus: 'basalt_ridge',
+  parasaurolophus: 'fern_valley',
 };
 
 export const VOXEL_OPERATOR_PRESETS: Record<

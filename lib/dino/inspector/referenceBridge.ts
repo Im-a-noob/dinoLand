@@ -1,637 +1,269 @@
-import {
+import type {
   OverlayConfig,
   SilhouetteEvaluationResult,
   SplineControlPoint,
 } from './types';
 
-export interface BlueprintPreset {
+export interface ReferenceBlueprintPreset {
   id: string;
   name: string;
   view: 'side' | 'top' | 'front';
-  description: string;
-  /** Draws the canonical 2D anatomical/architectural reference silhouette onto a 2D canvas */
-  drawSilhouette: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+  svgPath: string;
 }
 
-function drawPolygonPath(
-  ctx: CanvasRenderingContext2D,
-  pts: Array<[number, number]>,
-  w: number,
-  h: number,
-) {
-  if (pts.length === 0) return;
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0] * w, pts[0][1] * h);
-  for (let i = 1; i < pts.length; i++) {
-    ctx.lineTo(pts[i][0] * w, pts[i][1] * h);
-  }
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-}
-
-export const REFERENCE_BLUEPRINT_PRESETS: BlueprintPreset[] = [
+export const REFERENCE_BLUEPRINT_PRESETS: ReferenceBlueprintPreset[] = [
   {
     id: 'trex_side',
-    name: 'Theropod Apex Profile (Side)',
+    name: 'Tyrannosaurus Rex Side Profile',
     view: 'side',
-    description:
-      'Canonical lateral silhouette for Tyrannosaurus, Allosaurus & Carnotaurus with deep box skull, S-neck, and counterbalanced caudofemoralis tail.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.82, 0.34], // Snout tip
-          [0.84, 0.27], // Nasal ridge
-          [0.72, 0.23], // Brow crest
-          [0.64, 0.28], // Neck nape
-          [0.54, 0.27], // Dorsal shoulder
-          [0.41, 0.26], // Pelvic peak
-          [0.24, 0.32], // Mid tail
-          [0.08, 0.39], // Tail tip
-          [0.24, 0.41], // Under tail
-          [0.39, 0.48], // Caudofemoralis base
-          [0.43, 0.78], // Hind ankle
-          [0.49, 0.82], // Hind toes
-          [0.52, 0.56], // Belly arch
-          [0.62, 0.55], // Chest keel
-          [0.65, 0.64], // Forearm tip
-          [0.68, 0.46], // Throat
-          [0.81, 0.43], // Lower jaw chin
-        ],
-        w,
-        h,
-      );
-    },
-  },
-  {
-    id: 'spinosaurus_side',
-    name: 'Spinosaurus Dorsal Sail Blueprint (Side)',
-    view: 'side',
-    description:
-      'Elongated crocodile-rostrum profile with towering neural spine sail and paddle fluke tail.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.88, 0.38],
-          [0.75, 0.32],
-          [0.64, 0.33],
-          [0.56, 0.14], // Front of dorsal sail
-          [0.44, 0.12], // Sail apex
-          [0.34, 0.28], // Sail rear
-          [0.18, 0.31], // Caudal fin top
-          [0.06, 0.39],
-          [0.2, 0.45],
-          [0.41, 0.5],
-          [0.45, 0.79],
-          [0.51, 0.81],
-          [0.54, 0.56],
-          [0.66, 0.55],
-          [0.71, 0.44],
-          [0.87, 0.43],
-        ],
-        w,
-        h,
-      );
-    },
-  },
-  {
-    id: 'triceratops_side',
-    name: 'Ceratopsian Frill & Brow Horns (Side)',
-    view: 'side',
-    description:
-      'Quadruped herbivore silhouette with parrot rostral beak, twin brow horns, parietal fenestra frill, and heavy barrel ribs.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.85, 0.52], // Beak tip
-          [0.81, 0.4], // Nasal horn
-          [0.88, 0.25], // Brow horn tip
-          [0.74, 0.3],
-          [0.62, 0.18], // Frill crown
-          [0.56, 0.31],
-          [0.42, 0.28], // Arching back
-          [0.24, 0.38],
-          [0.12, 0.54], // Drooping tail tip
-          [0.25, 0.52],
-          [0.35, 0.79], // Hind foot
-          [0.42, 0.79],
-          [0.46, 0.58], // Barrel belly
-          [0.61, 0.59],
-          [0.64, 0.79], // Front foot
-          [0.7, 0.79],
-          [0.73, 0.56],
-        ],
-        w,
-        h,
-      );
-    },
-  },
-  {
-    id: 'lantern_side',
-    name: 'Sakuteiki Kasuga/Yukimi Tōrō Elevation',
-    view: 'front',
-    description:
-      'Architectural elevation for Japanese granite lantern: Kiso base, Sao column, Chūdai lotus seat, Hibukuro fire chamber, Kasa Sori roof & Hōju finial.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.5, 0.12], // Hoju apex
-          [0.55, 0.19],
-          [0.78, 0.32], // Right Warabite scroll eave
-          [0.63, 0.36],
-          [0.62, 0.52], // Hibukuro right
-          [0.67, 0.58], // Chudai right
-          [0.59, 0.62],
-          [0.61, 0.82], // Kiso right
-          [0.68, 0.87],
-          [0.32, 0.87], // Kiso left seated on y=0
-          [0.39, 0.82],
-          [0.41, 0.62],
-          [0.33, 0.58], // Chudai left
-          [0.38, 0.52],
-          [0.37, 0.36],
-          [0.22, 0.32], // Left Warabite scroll eave
-          [0.45, 0.19],
-        ],
-        w,
-        h,
-      );
-    },
+    svgPath:
+      'M 24.4 131.1 L 29.2 128.9 L 38.9 128.0 L 53.3 126.3 L 72.6 128.7 L 91.9 127.1 L 106.3 121.2 L 120.8 114.9 L 135.2 112.3 L 149.7 109.2 L 169.0 106.3 L 178.6 103.2 L 188.2 95.2 L 197.9 92.0 L 212.3 94.0 L 231.6 98.7 L 231.6 119.3 L 212.3 122.2 L 197.9 123.5 L 188.2 128.6 L 183.4 153.7 L 178.6 156.9 L 169.0 142.3 L 159.3 145.4 L 154.5 195.4 L 130.4 195.9 L 120.8 184.3 L 116.0 153.0 L 96.7 147.6 L 72.6 140.5 L 48.5 134.1 L 24.4 135.0 Z',
   },
   {
     id: 'raptor_side',
-    name: 'Dromaeosaur Sickle-Claw & Plumage (Side)',
+    name: 'Velociraptor Side Profile',
     view: 'side',
-    description:
-      'Sleek Velociraptor silhouette with elongated snout, occipital crest plumes, pennaceous forearm wings, sickle claw, and caudal feather fan.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.86, 0.36], // Slender snout tip
-          [0.74, 0.28], // Brow & crown plumes
-          [0.64, 0.33], // S-neck
-          [0.52, 0.31], // Lean dorsal back
-          [0.38, 0.3], // Pelvis
-          [0.18, 0.33], // Stiffened tail
-          [0.06, 0.36], // Tail feather fan tip
-          [0.18, 0.42],
-          [0.37, 0.46],
-          [0.42, 0.78], // Ankle
-          [0.5, 0.81], // Sickle claw & toes
-          [0.52, 0.52], // Tucked abdomen
-          [0.63, 0.51],
-          [0.66, 0.65], // Feathered wing arm
-          [0.7, 0.44],
-          [0.85, 0.41],
-        ],
-        w,
-        h,
-      );
-    },
+    svgPath:
+      'M 24.4 128.8 L 38.9 126.5 L 58.1 126.0 L 82.2 126.6 L 106.3 129.4 L 130.4 130.4 L 154.5 129.9 L 178.6 128.9 L 188.2 127.9 L 197.9 111.4 L 207.5 108.0 L 222.0 110.4 L 231.6 113.2 L 231.6 122.9 L 217.1 123.9 L 207.5 130.9 L 202.7 169.1 L 193.0 172.3 L 188.2 156.1 L 173.8 156.5 L 169.0 195.5 L 144.9 195.0 L 135.2 148.7 L 116.0 141.3 L 91.9 136.2 L 63.0 131.0 L 24.4 130.7 Z',
+  },
+  {
+    id: 'triceratops_side',
+    name: 'Triceratops Side Profile',
+    view: 'side',
+    svgPath:
+      'M 24.4 170.3 L 38.9 165.5 L 58.1 145.8 L 77.4 123.6 L 96.7 109.5 L 120.8 108.4 L 144.9 113.1 L 164.1 119.6 L 173.8 97.7 L 188.2 112.5 L 202.7 114.6 L 222.0 102.0 L 226.8 123.9 L 231.6 120.6 L 231.6 143.7 L 212.3 150.1 L 193.0 152.1 L 183.4 159.0 L 178.6 195.0 L 164.1 195.0 L 154.5 162.8 L 125.6 161.6 L 111.1 196.0 L 96.7 195.8 L 91.9 155.0 L 72.6 159.9 L 48.5 172.7 L 24.4 176.0 Z',
+  },
+  {
+    id: 'spinosaurus_side',
+    name: 'Spinosaurus Sail Side Profile',
+    view: 'side',
+    svgPath:
+      'M 18 118 Q 62 110 92 104 Q 102 68 130 52 Q 158 50 174 88 Q 192 84 206 72 L 244 74 L 244 84 L 212 88 L 238 94 L 204 98 Q 186 110 170 120 L 154 146 L 148 192 L 132 192 L 132 142 Q 106 138 72 126 Q 42 122 18 118 Z',
+  },
+  {
+    id: 'titanosaurus_side',
+    name: 'Titanosaurus Sauropod Side Profile',
+    view: 'side',
+    svgPath:
+      'M 24.4 185.9 L 43.7 189.7 L 67.8 189.1 L 87.0 184.7 L 106.3 164.6 L 125.6 151.6 L 144.9 153.0 L 169.0 159.6 L 188.2 147.5 L 207.5 132.3 L 226.8 123.2 L 231.6 123.7 L 231.6 128.9 L 217.1 136.1 L 193.0 154.6 L 164.1 178.0 L 159.3 195.2 L 154.5 195.4 L 149.7 179.2 L 135.2 183.1 L 130.4 196.0 L 120.8 195.3 L 116.0 175.9 L 96.7 186.1 L 72.6 192.0 L 43.7 191.7 L 24.4 188.5 Z',
+  },
+  {
+    id: 'stegosaurus_side',
+    name: 'Stegosaurus Plated Side Profile',
+    view: 'side',
+    svgPath:
+      'M 24.4 180.7 L 48.5 181.1 L 67.8 164.2 L 87.0 142.8 L 106.3 117.9 L 125.6 105.1 L 144.9 98.4 L 164.1 104.6 L 183.4 107.5 L 202.7 130.9 L 217.1 146.7 L 231.6 158.1 L 231.6 164.3 L 212.3 165.0 L 202.7 168.1 L 197.9 195.2 L 188.2 195.1 L 183.4 170.3 L 159.3 166.0 L 149.7 174.7 L 144.9 196.0 L 130.4 195.8 L 125.6 159.2 L 106.3 165.1 L 82.2 179.1 L 58.1 188.1 L 34.0 188.3 L 24.4 183.4 Z',
+  },
+  {
+    id: 'ankylosaurus_side',
+    name: 'Ankylosaurus Armored Side Profile',
+    view: 'side',
+    svgPath:
+      'M 24 148 L 38 138 L 48 148 L 86 146 Q 112 118 148 118 Q 180 120 198 134 L 228 134 L 236 148 L 216 158 L 198 162 L 192 195 L 176 195 L 172 166 Q 142 168 116 166 L 110 195 L 94 195 L 90 162 L 48 158 L 38 166 L 24 156 Z',
+  },
+  {
+    id: 'parasaurolophus_side',
+    name: 'Parasaurolophus Crested Side Profile',
+    view: 'side',
+    svgPath:
+      'M 24.4 125.1 L 53.3 124.0 L 82.2 126.7 L 111.1 130.0 L 135.2 133.1 L 154.5 124.4 L 183.4 125.2 L 188.2 98.0 L 202.7 94.4 L 222.0 99.2 L 231.6 102.8 L 231.6 110.8 L 217.1 115.5 L 212.3 121.3 L 207.5 169.5 L 197.9 158.8 L 183.4 154.6 L 164.1 170.1 L 159.3 196.0 L 144.9 190.0 L 140.0 150.9 L 116.0 144.8 L 87.0 135.4 L 58.1 129.2 L 24.4 126.8 Z',
   },
   {
     id: 'pteranodon_side',
-    name: 'Pteranodon Cranial Crest & Wing (Side)',
+    name: 'Pteranodon Aerial Side Profile',
     view: 'side',
-    description:
-      'Swept-back cranial counterbalance crest, toothless spear-beak, keeled flight torso, and folded actinofibril wing patagium.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.9, 0.36], // Spear-beak tip
-          [0.7, 0.28], // Orbit
-          [0.52, 0.16], // Swept cranial crest apex
-          [0.61, 0.34], // Neck base
-          [0.48, 0.35], // Flight shoulder
-          [0.34, 0.44], // Pelvis & tail vane
-          [0.24, 0.48],
-          [0.35, 0.54],
-          [0.39, 0.78], // Perched hind talon
-          [0.45, 0.79],
-          [0.48, 0.58],
-          [0.56, 0.74], // Wing knuckle
-          [0.62, 0.54],
-          [0.72, 0.42],
-          [0.88, 0.4],
-        ],
-        w,
-        h,
-      );
-    },
+    svgPath:
+      'M 52 122 Q 92 118 124 114 Q 146 108 164 94 L 142 74 L 178 88 L 244 96 L 182 106 Q 160 124 128 130 Q 86 132 52 122 Z',
   },
   {
     id: 'quetzalcoatlus_side',
-    name: 'Azhdarchid Quetzalcoatlus Monarch (Side)',
+    name: 'Quetzalcoatlus Side Profile',
     view: 'side',
-    description:
-      'Towering giraffe-like cervical neck, colossal javelin beak with sagittal crest, and 11-meter wing-walk posture.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.92, 0.28], // Javelin beak tip
-          [0.74, 0.16], // Sagittal skull crest
-          [0.64, 0.19],
-          [0.58, 0.36], // Towering neck base
-          [0.44, 0.38],
-          [0.3, 0.48], // Short tail
-          [0.36, 0.56],
-          [0.4, 0.82], // Long stalking hind leg
-          [0.46, 0.82],
-          [0.49, 0.56],
-          [0.58, 0.82], // Quadrupedal wing-walk forelimb
-          [0.64, 0.82],
-          [0.65, 0.46],
-          [0.72, 0.28],
-          [0.9, 0.33],
-        ],
-        w,
-        h,
-      );
-    },
+    svgPath:
+      'M 54 126 Q 94 122 124 116 Q 148 100 166 72 L 154 58 L 180 68 L 246 74 L 186 84 Q 162 116 126 132 Q 86 134 54 126 Z',
   },
   {
     id: 'mosasaurus_side',
-    name: 'Mosasaurus Marine Leviathan & Fluke (Side)',
+    name: 'Mosasaurus Marine Side Profile',
     view: 'side',
-    description:
-      'Streamlined marine apex predator with double-hinged skull, hydrofoil steering paddles, and hypocercal crescent tail fluke.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.9, 0.46], // Rostrum tip
-          [0.76, 0.38], // Skull roof
-          [0.54, 0.36], // Dorsal ridge
-          [0.28, 0.39], // Caudal peduncle
-          [0.1, 0.24], // Upper lunate fluke lobe
-          [0.14, 0.45], // Fluke notch
-          [0.06, 0.64], // Lower hypocercal fluke lobe
-          [0.26, 0.52],
-          [0.35, 0.66], // Rear steering flipper
-          [0.42, 0.54],
-          [0.58, 0.56],
-          [0.64, 0.74], // Front hydrofoil paddle
-          [0.71, 0.55],
-          [0.88, 0.52],
-        ],
-        w,
-        h,
-      );
-    },
+    svgPath:
+      'M 14 116 L 34 94 L 40 112 Q 86 104 134 102 Q 178 102 204 106 L 244 112 L 212 118 L 238 126 Q 204 130 168 126 L 158 148 L 142 132 Q 112 130 88 126 L 78 144 L 68 126 Q 42 122 14 116 Z',
   },
   {
     id: 'plesiosaurus_side',
-    name: 'Plesiosaurus Swan-Neck & Hydrofoils (Side)',
+    name: 'Plesiosaurus Pelagic Side Profile',
     view: 'side',
-    description:
-      'Hydrodynamic tear-drop carapace, 40-vertebra sinuous neck, needle-fanged head, and four high-aspect wing flippers.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.92, 0.32], // Small skull snout
-          [0.84, 0.28],
-          [0.72, 0.34], // Sinuous swan neck arch
-          [0.62, 0.44], // Neck base
-          [0.44, 0.38], // Domed dorsal carapace
-          [0.24, 0.44],
-          [0.08, 0.48], // Diamond tail fin
-          [0.24, 0.53],
-          [0.33, 0.72], // Hind flipper blade
-          [0.41, 0.56],
-          [0.54, 0.57],
-          [0.6, 0.76], // Front flipper blade
-          [0.66, 0.53],
-          [0.76, 0.41],
-          [0.9, 0.36],
-        ],
-        w,
-        h,
-      );
-    },
+    svgPath:
+      'M 34 124 Q 68 116 96 110 Q 134 106 164 112 Q 186 92 202 68 L 232 66 L 228 76 L 204 78 Q 186 106 168 126 L 158 158 L 140 134 Q 116 134 96 132 L 88 156 L 76 130 Z',
   },
   {
-    id: 'arbor_side',
-    name: 'Fujidana Wisteria Arbor Elevation',
-    view: 'front',
-    description:
-      'Symmetrical/asymmetric trellis elevation showing foundation boulders, cedar posts, arched rafters, and hanging bloom cascades.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.14, 0.24],
-          [0.5, 0.18], // Arched canopy top
-          [0.86, 0.24],
-          [0.82, 0.48], // Right cascade tips
-          [0.74, 0.45],
-          [0.76, 0.86], // Right post base
-          [0.67, 0.86],
-          [0.67, 0.52],
-          [0.5, 0.58], // Grand central cascade tip
-          [0.33, 0.52],
-          [0.33, 0.86], // Left post base
-          [0.24, 0.86],
-          [0.26, 0.45],
-          [0.18, 0.48],
-        ],
-        w,
-        h,
-      );
-    },
+    id: 'prehistoric_fern_side',
+    name: 'Cretaceous Tree Fern Silhouette',
+    view: 'side',
+    svgPath:
+      'M 118 192 L 122 92 Q 96 76 58 84 Q 90 66 120 78 Q 118 50 128 36 Q 136 52 136 78 Q 166 64 198 84 Q 160 76 134 92 L 138 192 Z',
   },
   {
-    id: 'waterfall_side',
-    name: 'Taki-gumi Waterfall & Gogan-ishi Profile',
-    view: 'front',
-    description:
-      'Sakuteiki Horai-zan peak monolith flanked by Mizu-wakare-ishi stones and grounded Gogan-ishi shoreline boulders.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.5, 0.16], // Horai-zan peak
-          [0.68, 0.27],
-          [0.82, 0.48], // Right Mizu-wakare
-          [0.88, 0.72], // Right Gogan-ishi
-          [0.86, 0.86],
-          [0.14, 0.86], // Seated flat at y=0
-          [0.12, 0.72],
-          [0.18, 0.48],
-          [0.32, 0.27],
-        ],
-        w,
-        h,
-      );
-    },
+    id: 'basalt_monolith_side',
+    name: 'Volcanic Basalt Monolith',
+    view: 'side',
+    svgPath:
+      'M 78 192 L 94 74 L 122 36 L 148 64 L 158 122 L 182 148 L 186 192 Z',
   },
   {
-    id: 'nest_top',
-    name: 'Rookery Nest & Clutch Blueprint (Top)',
-    view: 'top',
-    description:
-      'Circular woven twig ring with 8 perimeter anchor stones and central ovoid egg triad.',
-    drawSilhouette: (ctx, w, h) => {
-      ctx.beginPath();
-      ctx.arc(w * 0.5, h * 0.5, Math.min(w, h) * 0.34, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    },
+    id: 'dino_nest_side',
+    name: 'Rookery Nest & Egg Clutch',
+    view: 'side',
+    svgPath:
+      'M 48 192 Q 66 154 92 152 Q 108 118 128 118 Q 148 118 164 152 Q 190 154 208 192 Z',
   },
   {
-    id: 'tree_side',
-    name: 'Wabi-Sabi Prehistoric Tree & Canopy Elevation',
-    view: 'front',
-    description:
-      'Flared buttress root bole seated at y=0, gnarled trunk taper, and multi-tiered foliage crown.',
-    drawSilhouette: (ctx, w, h) => {
-      drawPolygonPath(
-        ctx,
-        [
-          [0.5, 0.12], // Crown apex
-          [0.74, 0.26],
-          [0.82, 0.46],
-          [0.58, 0.54],
-          [0.56, 0.78],
-          [0.64, 0.86], // Flared right root
-          [0.36, 0.86], // Flared left root
-          [0.44, 0.78],
-          [0.42, 0.54],
-          [0.18, 0.46],
-          [0.26, 0.26],
-        ],
-        w,
-        h,
-      );
-    },
+    id: 'primal_shrine_side',
+    name: 'Primal Obsidian Altar',
+    view: 'side',
+    svgPath:
+      'M 64 192 L 74 166 L 96 166 L 106 98 L 128 46 L 150 98 L 160 166 L 182 166 L 192 192 Z',
   },
 ];
 
-const blueprintDataUrlCache = new Map<string, string>();
+const blueprintUrlCache = new Map<string, string>();
 
-/**
- * Renders a crisp blueprint reference sheet (with technical grid + cyan silhouette fill)
- * as a DataURL for overlay and pixel-level IoU silhouette comparison.
- */
 export function getBlueprintDataUrl(blueprintId: string): string {
-  const cached = blueprintDataUrlCache.get(blueprintId);
+  const cached = blueprintUrlCache.get(blueprintId);
   if (cached) return cached;
-  if (typeof document === 'undefined') return '';
 
   const preset =
     REFERENCE_BLUEPRINT_PRESETS.find((b) => b.id === blueprintId) ??
     REFERENCE_BLUEPRINT_PRESETS[0];
 
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.clearRect(0, 0, size, size);
-
-  // Subtle blueprint crosshair guides
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
-  ctx.lineWidth = 1;
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath();
-  ctx.moveTo(0, size * 0.86);
-  ctx.lineTo(size, size * 0.86);
-  ctx.moveTo(size * 0.5, 0);
-  ctx.lineTo(size * 0.5, size);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Filled reference silhouette (Alpha > 80 used by IoU evaluator)
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
-  ctx.lineWidth = 2.5;
-  preset.drawSilhouette(ctx, size, size);
-
-  const url = canvas.toDataURL('image/png');
-  blueprintDataUrlCache.set(blueprintId, url);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+    <path d="${preset.svgPath}" fill="rgba(56, 189, 248, 0.28)" stroke="#38bdf8" stroke-width="2.5" stroke-linejoin="round"/>
+  </svg>`;
+  const url = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  blueprintUrlCache.set(blueprintId, url);
   return url;
 }
 
-/**
- * Evaluates exact Intersection-over-Union (IoU %) between the live Three.js WebGL canvas
- * and the active reference blueprint/image on a 256x256 analysis buffer.
- * Also produces a visual Diff Heatmap DataURL:
- * - Emerald Green (#10b981): Intersection (Matched volume)
- * - Cyan (#38bdf8): Reference-only (Under-filled / needs expansion)
- * - Rose Red (#f43f5e): Render-only (Over-filled / needs trimming)
- */
+function hexToRgb(hexNum: number): [number, number, number] {
+  return [(hexNum >> 16) & 255, (hexNum >> 8) & 255, hexNum & 255];
+}
+
 export async function evaluateCanvasSilhouetteIoU(
   webglCanvas: HTMLCanvasElement,
-  overlay: OverlayConfig,
-  bgHexColor = 0x1b1e23,
+  overlayConfig: OverlayConfig,
+  bgColorHex = 0x1b1e23,
 ): Promise<SilhouetteEvaluationResult> {
-  const evalSize = 256;
-  const renderCanvas = document.createElement('canvas');
-  renderCanvas.width = evalSize;
-  renderCanvas.height = evalSize;
-  const rCtx = renderCanvas.getContext('2d')!;
-  rCtx.drawImage(webglCanvas, 0, 0, evalSize, evalSize);
-  const renderData = rCtx.getImageData(0, 0, evalSize, evalSize).data;
-
-  const refCanvas = document.createElement('canvas');
-  refCanvas.width = evalSize;
-  refCanvas.height = evalSize;
-  const refCtx = refCanvas.getContext('2d')!;
-
-  const imgSrc =
-    overlay.imageUrl || getBlueprintDataUrl(overlay.blueprintId || 'trex_side');
-
-  if (imgSrc) {
-    await new Promise<void>((resolve) => {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        const s = overlay.scale || 1;
-        const ox = (overlay.offsetX || 0) * (evalSize / Math.max(1, webglCanvas.clientWidth));
-        const oy = (overlay.offsetY || 0) * (evalSize / Math.max(1, webglCanvas.clientHeight));
-        const dw = evalSize * s;
-        const dh = evalSize * s;
-        const dx = (evalSize - dw) * 0.5 + ox;
-        const dy = (evalSize - dh) * 0.5 + oy;
-        refCtx.drawImage(img, dx, dy, dw, dh);
-        resolve();
-      };
-      img.onerror = () => resolve();
-      img.src = imgSrc;
-    });
+  const size = 256;
+  if (typeof document === 'undefined') {
+    return {
+      iou: 0,
+      matchPercentage: '0.0%',
+      renderPixelCount: 0,
+      referencePixelCount: 0,
+      intersectionCount: 0,
+    };
   }
 
-  const refData = refCtx.getImageData(0, 0, evalSize, evalSize).data;
+  const renderCanvas = document.createElement('canvas');
+  renderCanvas.width = size;
+  renderCanvas.height = size;
+  const rCtx = renderCanvas.getContext('2d')!;
+  rCtx.drawImage(webglCanvas, 0, 0, size, size);
+  const renderData = rCtx.getImageData(0, 0, size, size).data;
 
+  const refCanvas = document.createElement('canvas');
+  refCanvas.width = size;
+  refCanvas.height = size;
+  const refCtx = refCanvas.getContext('2d')!;
+
+  const refUrl =
+    overlayConfig.imageUrl ||
+    getBlueprintDataUrl(overlayConfig.blueprintId || 'trex_side');
+
+  await new Promise<void>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      refCtx.clearRect(0, 0, size, size);
+      refCtx.save();
+      const cx = size * 0.5 + (overlayConfig.offsetX / Math.max(1, webglCanvas.clientWidth || size)) * size;
+      const cy = size * 0.5 + (overlayConfig.offsetY / Math.max(1, webglCanvas.clientHeight || size)) * size;
+      refCtx.translate(cx, cy);
+      refCtx.scale(overlayConfig.scale, overlayConfig.scale);
+      refCtx.drawImage(img, -size * 0.5, -size * 0.5, size, size);
+      refCtx.restore();
+      resolve();
+    };
+    img.onerror = () => resolve();
+    img.src = refUrl;
+  });
+
+  const refData = refCtx.getImageData(0, 0, size, size).data;
   const diffCanvas = document.createElement('canvas');
-  diffCanvas.width = evalSize;
-  diffCanvas.height = evalSize;
+  diffCanvas.width = size;
+  diffCanvas.height = size;
   const diffCtx = diffCanvas.getContext('2d')!;
-  const diffImg = diffCtx.createImageData(evalSize, evalSize);
-  const dOut = diffImg.data;
+  const diffImg = diffCtx.createImageData(size, size);
 
-  const bgR = (bgHexColor >> 16) & 0xff;
-  const bgG = (bgHexColor >> 8) & 0xff;
-  const bgB = bgHexColor & 0xff;
+  const [bgR, bgG, bgB] = hexToRgb(bgColorHex);
+  let renderCount = 0;
+  let refCount = 0;
+  let interCount = 0;
 
-  let renderPixelCount = 0;
-  let referencePixelCount = 0;
-  let intersectionCount = 0;
+  for (let i = 0; i < size * size; i++) {
+    const idx4 = i * 4;
+    const dr = Math.abs(renderData[idx4] - bgR);
+    const dg = Math.abs(renderData[idx4 + 1] - bgG);
+    const db = Math.abs(renderData[idx4 + 2] - bgB);
+    const isMesh = dr + dg + db > 22;
+    const isRef = refData[idx4 + 3] > 28;
 
-  for (let i = 0; i < renderData.length; i += 4) {
-    const r = renderData[i];
-    const g = renderData[i + 1];
-    const b = renderData[i + 2];
-
-    // Distinguish 3D object pixels from studio background
-    const colorDist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
-    const isRenderFg = colorDist > 26;
-
-    // Reference foreground detection (either alpha > 55 or high cyan/contrast luminance)
-    const refA = refData[i + 3];
-    const refLum = (refData[i] + refData[i + 1] + refData[i + 2]) / 3;
-    const isRefFg = refA > 55 && refLum > 25;
-
-    if (isRenderFg) renderPixelCount++;
-    if (isRefFg) referencePixelCount++;
-
-    if (isRenderFg && isRefFg) {
-      intersectionCount++;
-      // Emerald green match
-      dOut[i] = 16;
-      dOut[i + 1] = 185;
-      dOut[i + 2] = 129;
-      dOut[i + 3] = 195;
-    } else if (isRefFg && !isRenderFg) {
-      // Cyan: under-filled reference zone
-      dOut[i] = 56;
-      dOut[i + 1] = 189;
-      dOut[i + 2] = 248;
-      dOut[i + 3] = 165;
-    } else if (isRenderFg && !isRefFg) {
-      // Rose red: over-filled 3D zone
-      dOut[i] = 244;
-      dOut[i + 1] = 63;
-      dOut[i + 2] = 94;
-      dOut[i + 3] = 165;
-    } else {
-      dOut[i + 3] = 0;
+    if (isMesh) renderCount++;
+    if (isRef) refCount++;
+    if (isMesh && isRef) {
+      interCount++;
+      diffImg.data[idx4] = 52;
+      diffImg.data[idx4 + 1] = 211;
+      diffImg.data[idx4 + 2] = 153;
+      diffImg.data[idx4 + 3] = 185;
+    } else if (isMesh && !isRef) {
+      diffImg.data[idx4] = 244;
+      diffImg.data[idx4 + 1] = 63;
+      diffImg.data[idx4 + 2] = 94;
+      diffImg.data[idx4 + 3] = 155;
+    } else if (!isMesh && isRef) {
+      diffImg.data[idx4] = 56;
+      diffImg.data[idx4 + 1] = 189;
+      diffImg.data[idx4 + 2] = 248;
+      diffImg.data[idx4 + 3] = 140;
     }
   }
 
   diffCtx.putImageData(diffImg, 0, 0);
-
-  const union = renderPixelCount + referencePixelCount - intersectionCount;
-  const iou = union > 0 ? Number((intersectionCount / union).toFixed(4)) : 0;
-  const matchPercentage = `${(iou * 100).toFixed(1)}%`;
+  const union = renderCount + refCount - interCount;
+  const iou = union > 0 ? interCount / union : 0;
 
   return {
     iou,
-    matchPercentage,
-    renderPixelCount,
-    referencePixelCount,
-    intersectionCount,
+    matchPercentage: `${(iou * 100).toFixed(1)}%`,
+    renderPixelCount: renderCount,
+    referencePixelCount: refCount,
+    intersectionCount: interCount,
     diffDataUrl: diffCanvas.toDataURL('image/png'),
   };
 }
 
-/**
- * Generates clean TypeScript code for the current spline control points
- * (matching REALTIME_3D_REFERENCE_BRIDGE.md `exportToCode()` specification).
- */
 export function exportSplinePointsToTypeScript(
   targetId: string,
   variant: string,
   points: SplineControlPoint[],
 ): string {
-  const byCat = (cat: SplineControlPoint['category']) =>
-    points.filter((p) => p.category === cat);
+  const entries = points
+    .map(
+      (p) =>
+        `  { id: '${p.id}', category: '${p.category}', t: ${p.t.toFixed(2)}, value: ${p.value.toFixed(3)} }, // ${p.name}`,
+    )
+    .join('\n');
 
-  const fmtPts = (list: SplineControlPoint[]) =>
-    list.map((p) => `[${p.t.toFixed(2)}, ${p.value.toFixed(3)}]`).join(', ');
-
-  const lines: string[] = [
-    `// Exported from Universal 3D Mesh Inspector & Realtime Reference Bridge`,
-    `// Target: "${targetId}" (Variant: "${variant}")`,
-    `export const ${targetId.toUpperCase()}_SPLINE_PROFILE = {`,
-  ];
-
-  const widthPts = byCat('width');
-  const heightPts = byCat('height');
-  const camberPts = byCat('camber');
-  const dorsalPts = byCat('dorsal_crest');
-  const analPts = byCat('anal_crest');
-
-  if (widthPts.length > 0) {
-    lines.push(`  widthCurve: makeMonotoneCurve([${fmtPts(widthPts)}]),`);
-  }
-  if (heightPts.length > 0) {
-    lines.push(`  heightCurve: makeMonotoneCurve([${fmtPts(heightPts)}]),`);
-  }
-  if (camberPts.length > 0) {
-    lines.push(`  camberCurve: makeMonotoneCurve([${fmtPts(camberPts)}]),`);
-  }
-  if (dorsalPts.length > 0) {
-    lines.push(`  dorsalCrest: makeMonotoneCurve([${fmtPts(dorsalPts)}]),`);
-  }
-  if (analPts.length > 0) {
-    lines.push(`  ventralCrest: makeMonotoneCurve([${fmtPts(analPts)}]),`);
-  }
-
-  lines.push(`  rawControlPoints: {`);
-  for (const pt of points) {
-    lines.push(`    ${pt.id}: ${pt.value.toFixed(3)}, // ${pt.name}`);
-  }
-  lines.push(`  },`);
-  lines.push(`} as const;`);
-
-  return lines.join('\n');
+  return `// Exported from Dino Mesh Inspector Studio (${targetId} :: ${variant})\nexport const ${targetId.toUpperCase()}_SPLINE_PROFILE = [\n${entries}\n] as const;`;
 }

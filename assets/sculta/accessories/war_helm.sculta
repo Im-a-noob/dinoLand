@@ -1,0 +1,41 @@
+# Prehistoric War Helm - Parametric CAD Accessory (Mounted on headPivot)
+# Sliders: width, length, horn_len, crest_h
+
+width = 1.0
+length = 1.0
+horn_len = 1.0
+crest_h = 1.0
+
+def sqc(t, sq) = cos(t) * (1 + sq * sin(t) * sin(t))
+def sqs(t, sq) = sin(t) * (1 + sq * cos(t) * cos(t))
+def oval(rx, ry, cy=0, n=12, sq=0.25) = [(sqc(i * 2 * pi / n, sq) * rx, cy + sqs(i * 2 * pi / n, sq) * ry) for i in range(n)]
+
+# Armored cranial dome shell with beveled rim & brow visor
+_helm_shell = loft([
+  (-0.08 * length, oval(0.29 * width, 0.20, 0.10, 12, 0.35)),
+  (0.18 * length, oval(0.28 * width, 0.21, 0.12, 12, 0.38)),
+  (0.46 * length, oval(0.20 * width, 0.15, 0.10, 12, 0.32)),
+  (0.68 * length, oval(0.13 * width, 0.10, 0.07, 12, 0.28))
+]) | rot(90, 0, 0) | bevel("sharp", 0.015)
+
+_visor_cut = box(0.70 * width, 0.90 * length, 0.30) | move(0, -0.32 * length, -0.04)
+_brow_visor = box(0.46 * width, 0.14 * length, 0.05) | bevel("all", 0.012) | rot(-14, 0, 0) | move(0, -0.26 * length, 0.21)
+helm_armor = _helm_shell | cut(_visor_cut) | add(_brow_visor) | smooth(28) | mat("dark_steel", color=(0.24, 0.26, 0.30), metallic=0.82, roughness=0.28)
+
+# Gold-trimmed dorsal crest ridge
+helm_crest = loft([
+  (-0.04 * length, oval(0.028 * width, 0.055 * crest_h, 0.30, 8, 0.3)),
+  (0.22 * length, oval(0.032 * width, 0.095 * crest_h, 0.32, 8, 0.35)),
+  (0.55 * length, oval(0.018 * width, 0.045 * crest_h, 0.22, 8, 0.25))
+]) | rot(90, 0, 0) | bevel("sharp", 0.008) | smooth(25) | mat("bronze_trim", color=(0.86, 0.64, 0.24), metallic=0.86, roughness=0.24)
+
+# Twin swept war-horns (lofted + subsurf for crisp manifold curvature)
+_horn_L = loft([
+  (0.00, oval(0.048, 0.048, 0, 10, 0.12)),
+  (0.16 * horn_len, oval(0.040, 0.040, 0.04, 10, 0.12)),
+  (0.34 * horn_len, oval(0.026, 0.026, 0.11, 10, 0.10)),
+  (0.50 * horn_len, oval(0.010, 0.010, 0.16, 10, 0.08))
+]) | rot(90, 0, 0) | subsurf(levels=1) | rot(10, 0, 26) | move(0.24 * width, -0.10 * length, 0.21)
+_horn_R = _horn_L | mirror(x)
+helm_horn_L = _horn_L | smooth(32) | mat("war_horn", color=(0.88, 0.82, 0.68), metallic=0.12, roughness=0.38)
+helm_horn_R = _horn_R | smooth(32) | mat("war_horn", color=(0.88, 0.82, 0.68), metallic=0.12, roughness=0.38)

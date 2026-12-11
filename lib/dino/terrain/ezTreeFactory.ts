@@ -248,53 +248,53 @@ export function buildEzTreeArchetype(
     const o = tree.options;
 
     if (kind === 'conifer') {
-      // Lightweight Prehistoric Ancient Pine / Conifer (~2,450 tris total, instanced)
+      // Lush Prehistoric Ancient Araucaria / Conifer (~2,600 tris, instanced)
       o.seed = 42191;
       o.type = mod.TreeType.Evergreen;
       o.bark.type = mod.BarkType.Pine;
       o.bark.textured = true;
       o.bark.flatShading = false;
       o.bark.tint = 0xffffff;
-      o.bark.textureScale = { x: 1, y: 1.4 };
+      o.bark.textureScale = { x: 1, y: 1.6 };
 
-      o.branch.levels = 1;
-      o.branch.children = { 0: 32, 1: 4, 2: 0 };
-      o.branch.angle = { 1: 108, 2: 60, 3: 60 };
-      o.branch.start = { 1: 0.24, 2: 0.3, 3: 0.3 };
-      o.branch.length = { 0: 36, 1: 12.8, 2: 6, 3: 1 };
-      o.branch.radius = { 0: 1.45, 1: 0.42, 2: 0.65, 3: 0.6 };
-      o.branch.sections = { 0: 10, 1: 5, 2: 4, 3: 3 };
+      o.branch.levels = 2;
+      o.branch.children = { 0: 26, 1: 4, 2: 0 };
+      o.branch.angle = { 1: 98, 2: 52, 3: 48 };
+      o.branch.start = { 1: 0.22, 2: 0.25, 3: 0.3 };
+      o.branch.length = { 0: 38, 1: 13.5, 2: 6.4, 3: 1 };
+      o.branch.radius = { 0: 1.65, 1: 0.45, 2: 0.55, 3: 0.5 };
+      o.branch.sections = { 0: 10, 1: 5, 2: 3, 3: 3 };
       o.branch.segments = { 0: 7, 1: 4, 2: 3, 3: 3 };
-      o.branch.taper = { 0: 0.72, 1: 0.78, 2: 0.7, 3: 0.7 };
-      o.branch.gnarliness = { 0: 0.045, 1: 0.09, 2: 0.04, 3: 0 };
-      o.branch.twist = { 0: 0.04, 1: 0.02, 2: 0, 3: 0 };
+      o.branch.taper = { 0: 0.7, 1: 0.76, 2: 0.72, 3: 0.7 };
+      o.branch.gnarliness = { 0: 0.045, 1: 0.09, 2: 0.05, 3: 0 };
+      o.branch.twist = { 0: 0.04, 1: 0.03, 2: 0, 3: 0 };
       o.branch.force = { direction: { x: 0, y: 1, z: 0 }, strength: 0.008 };
 
       o.leaves.type = 'pine';
       o.leaves.billboard = mod.Billboard.Double;
-      o.leaves.angle = 14;
-      o.leaves.count = 11;
-      o.leaves.start = 0.08;
-      o.leaves.size = 3.25;
-      o.leaves.sizeVariance = 0.55;
+      o.leaves.angle = 18;
+      o.leaves.count = 16;
+      o.leaves.start = 0.06;
+      o.leaves.size = 4.9;
+      o.leaves.sizeVariance = 0.48;
       o.leaves.tint = 0xffffff;
-      o.leaves.alphaTest = 0.36;
+      o.leaves.alphaTest = 0.28;
     } else {
-      // Lightweight Prehistoric Ancient Broadleaf / Oak (~2,300 tris total, instanced)
+      // Lush Prehistoric Ancient Broadleaf Canopy (~2,500 tris, instanced)
       o.seed = 77315;
       o.type = mod.TreeType.Deciduous;
       o.bark.type = mod.BarkType.Oak;
       o.bark.textured = true;
       o.bark.flatShading = false;
       o.bark.tint = 0xffffff;
-      o.bark.textureScale = { x: 1, y: 3.2 };
+      o.bark.textureScale = { x: 1, y: 3.0 };
 
       o.branch.levels = 2;
       o.branch.children = { 0: 5, 1: 4, 2: 0 };
-      o.branch.angle = { 1: 50, 2: 52, 3: 34 };
-      o.branch.start = { 1: 0.46, 2: 0.22, 3: 0.2 };
-      o.branch.length = { 0: 20, 1: 11.5, 2: 8.8, 3: 4 };
-      o.branch.radius = { 0: 1.55, 1: 0.72, 2: 0.58, 3: 0.55 };
+      o.branch.angle = { 1: 52, 2: 50, 3: 34 };
+      o.branch.start = { 1: 0.42, 2: 0.22, 3: 0.2 };
+      o.branch.length = { 0: 21, 1: 12.2, 2: 9.2, 3: 4 };
+      o.branch.radius = { 0: 1.62, 1: 0.74, 2: 0.58, 3: 0.55 };
       o.branch.sections = { 0: 9, 1: 5, 2: 4, 3: 2 };
       o.branch.segments = { 0: 7, 1: 5, 2: 4, 3: 3 };
       o.branch.taper = { 0: 0.62, 1: 0.55, 2: 0.72, 3: 0.75 };
@@ -305,12 +305,12 @@ export function buildEzTreeArchetype(
       o.leaves.type = 'oak';
       o.leaves.billboard = mod.Billboard.Double;
       o.leaves.angle = 36;
-      o.leaves.count = 15;
-      o.leaves.start = 0.12;
-      o.leaves.size = 4.6;
-      o.leaves.sizeVariance = 0.52;
+      o.leaves.count = 18;
+      o.leaves.start = 0.1;
+      o.leaves.size = 5.4;
+      o.leaves.sizeVariance = 0.48;
       o.leaves.tint = 0xffffff;
-      o.leaves.alphaTest = 0.42;
+      o.leaves.alphaTest = 0.3;
     }
 
     tree.generate();
@@ -318,10 +318,7 @@ export function buildEzTreeArchetype(
     const trunkGeo = tree.branchesMesh.geometry.clone();
     const canopyGeo = tree.leavesMesh.geometry.clone();
 
-    const barkMaps = extractPhongMaps(tree.branchesMesh.material);
-    const leafMaps = extractPhongMaps(tree.leavesMesh.material);
-
-    // Dispose ez-tree's default Phong geometries & materials (we keep its cached textures safely)
+    // Dispose ez-tree's default Phong geometries & materials; bind guaranteed synchronous PBR textures
     tree.branchesMesh.geometry.dispose();
     tree.leavesMesh.geometry.dispose();
     if (!Array.isArray(tree.branchesMesh.material)) {
@@ -331,13 +328,13 @@ export function buildEzTreeArchetype(
       tree.leavesMesh.material.dispose();
     }
 
-    const targetH = kind === 'conifer' ? 9.6 : 8.9;
+    const targetH = kind === 'conifer' ? 10.6 : 9.4;
     normalizeAndFlareTree(
       trunkGeo,
       canopyGeo,
       targetH,
-      kind === 'conifer' ? 0.24 : 0.3,
-      kind === 'conifer' ? 1.04 : 1.08,
+      kind === 'conifer' ? 0.28 : 0.32,
+      kind === 'conifer' ? 1.05 : 1.08,
     );
 
     bakeTreeVerticalAO(
@@ -350,71 +347,58 @@ export function buildEzTreeArchetype(
     );
     bakeTreeVerticalAO(
       canopyGeo,
-      '#7E8B78',
+      '#7A8C70',
       '#FFFFFF',
       targetH * 0.16,
       targetH,
-      0.42,
+      0.38,
     );
 
-    // Downscale embedded 1K ez-tree textures to match quality tier VRAM budget
-    const scaledBarkMap = downscaleTreeTextureForTier(
-      barkMaps.map,
-      qualityTier,
-      true,
-      disposables,
-    );
-    const scaledBarkNormal = downscaleTreeTextureForTier(
-      barkMaps.normalMap,
-      qualityTier,
-      false,
-      disposables,
-    );
-    const scaledLeafMap = downscaleTreeTextureForTier(
-      leafMaps.map,
-      qualityTier,
-      true,
-      disposables,
-    );
+    const leafTex =
+      kind === 'conifer'
+        ? pbrTex.coniferBoughAlbedo
+        : pbrTex.broadleafClusterAlbedo;
 
-    // InstancedMesh-safe PBR Bark Material
+    // InstancedMesh-safe PBR Bark Material (using guaranteed synchronous procedural bark maps)
     const trunkMat = new THREE.MeshStandardMaterial({
-      color: kind === 'conifer' ? '#D6C2AF' : '#C9B9A7',
+      color: kind === 'conifer' ? '#E4D8CC' : '#DDD2C4',
       vertexColors: true,
-      map: scaledBarkMap ?? undefined,
-      normalMap: scaledBarkNormal ?? pbrTex.barkNormal,
-      normalScale: new THREE.Vector2(1.05, 1.05),
+      map: pbrTex.barkAlbedo,
+      normalMap: pbrTex.barkNormal,
+      normalScale: new THREE.Vector2(1.08, 1.08),
       roughnessMap: pbrTex.barkOrm,
       aoMap: pbrTex.barkOrm,
-      aoMapIntensity: 0.42,
+      aoMapIntensity: 0.44,
       roughness: 0.94,
       metalness: 0.02,
       flatShading: false,
     });
 
     // InstancedMesh-safe PBR Alpha-Cutout Foliage Material + Wind + Sun Backlight
-    const alphaCut = kind === 'conifer' ? 0.36 : 0.42;
+    const alphaCut = kind === 'conifer' ? 0.28 : 0.3;
     const windAmp = kind === 'conifer' ? 0.065 : 0.085;
     const canopyMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       vertexColors: true,
-      map: scaledLeafMap ?? undefined,
+      map: leafTex,
+      normalMap: pbrTex.leafNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
       alphaTest: alphaCut,
       transparent: false,
       side: THREE.DoubleSide,
-      roughness: 0.68,
+      roughness: 0.64,
       metalness: 0.02,
       flatShading: false,
     });
     applyFoliageTranslucencyShader(
       canopyMat,
-      kind === 'conifer' ? 0.44 : 0.56,
+      kind === 'conifer' ? 0.48 : 0.58,
       kind === 'conifer' ? '#9EE068' : '#C8EE6E',
       pbrTex.windTimeUniform,
       windAmp,
     );
     const canopyDepthMat = createWindFoliageDepthMaterial(
-      scaledLeafMap,
+      leafTex,
       alphaCut,
       pbrTex.windTimeUniform,
       windAmp,
@@ -441,17 +425,19 @@ function buildFallbackProceduralTree(
   disposables: Array<{ dispose: () => void }>,
 ): TreeArchetypeAsset {
   const trunkProfile = [
-    new THREE.Vector2(0.56, -0.15),
+    new THREE.Vector2(0.58, -0.15),
     new THREE.Vector2(0.4, 0.55),
-    new THREE.Vector2(0.3, 1.8),
-    new THREE.Vector2(0.22, 3.6),
-    new THREE.Vector2(0.08, 5.4),
+    new THREE.Vector2(0.28, 2.2),
+    new THREE.Vector2(0.18, 4.6),
+    new THREE.Vector2(0.06, 6.8),
   ];
   const trunkGeo = new THREE.LatheGeometry(trunkProfile, 8);
-  bakeTreeVerticalAO(trunkGeo, '#4B3627', '#947458', 0, 5.4, 0);
+  bakeTreeVerticalAO(trunkGeo, '#5E4936', '#A88A6C', 0, 6.8, 0);
 
   const trunkMat = new THREE.MeshStandardMaterial({
+    color: '#E0D2C2',
     vertexColors: true,
+    map: pbrTex.barkAlbedo,
     normalMap: pbrTex.barkNormal,
     normalScale: new THREE.Vector2(0.95, 0.95),
     roughnessMap: pbrTex.barkRough,
@@ -459,11 +445,52 @@ function buildFallbackProceduralTree(
     metalness: 0.02,
   });
 
-  const canopyGeo =
-    kind === 'conifer'
-      ? new THREE.ConeGeometry(2.3, 6.2, 8, 3).translate(0, 5.5, 0)
-      : new THREE.IcosahedronGeometry(2.5, 2).scale(1.15, 0.82, 1.15).translate(0, 5.6, 0);
-  bakeTreeVerticalAO(canopyGeo, '#6E826A', '#FFFFFF', 2.4, 8.6, 0.35);
+  // Layered multi-tier crown fallback (never a single bare primitive)
+  const parts: THREE.BufferGeometry[] = [];
+  if (kind === 'conifer') {
+    const tiers = [
+      { r: 2.75, h: 3.1, y: 3.6 },
+      { r: 2.25, h: 2.9, y: 5.3 },
+      { r: 1.72, h: 2.7, y: 6.9 },
+      { r: 1.12, h: 2.4, y: 8.5 },
+    ];
+    for (const t of tiers) {
+      parts.push(new THREE.ConeGeometry(t.r, t.h, 9, 2).translate(0, t.y, 0));
+    }
+  } else {
+    const lobes: Array<[number, number, number, number]> = [
+      [0, 6.4, 0, 2.2],
+      [1.35, 5.6, 0.85, 1.55],
+      [-1.35, 5.7, 0.65, 1.55],
+      [0.2, 5.5, -1.35, 1.5],
+      [0, 7.6, 0, 1.35],
+    ];
+    for (const [lx, ly, lz, lr] of lobes) {
+      parts.push(new THREE.IcosahedronGeometry(lr, 1).scale(1.12, 0.78, 1.12).translate(lx, ly, lz));
+    }
+  }
+  const nonIdx = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+  let totalV = 0;
+  for (const g of nonIdx) totalV += g.attributes.position.count;
+  const posArr = new Float32Array(totalV * 3);
+  const nrmArr = new Float32Array(totalV * 3);
+  const uvArr = new Float32Array(totalV * 2);
+  let off = 0;
+  for (const g of nonIdx) {
+    const p = g.attributes.position as THREE.BufferAttribute;
+    const n = g.attributes.normal as THREE.BufferAttribute;
+    const u = g.attributes.uv as THREE.BufferAttribute;
+    posArr.set(p.array as Float32Array, off * 3);
+    nrmArr.set(n.array as Float32Array, off * 3);
+    uvArr.set(u.array as Float32Array, off * 2);
+    off += p.count;
+    g.dispose();
+  }
+  const canopyGeo = new THREE.BufferGeometry();
+  canopyGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  canopyGeo.setAttribute('normal', new THREE.BufferAttribute(nrmArr, 3));
+  canopyGeo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  bakeTreeVerticalAO(canopyGeo, '#3D6A35', '#7AB45A', 2.2, 9.8, 0.35);
 
   const canopyMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',

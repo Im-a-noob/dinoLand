@@ -3,7 +3,7 @@
  * ============================================================================
  * REALTIME 3D REFERENCE BRIDGE CLI CLIENT
  * ============================================================================
- * Automates `window.__dino_bridge` / `window.__koi_bridge` commands from CLI:
+ * Automates `window.__dino_bridge` commands from CLI:
  *   npx tsx scripts/bridge-client.ts get-points
  *   npx tsx scripts/bridge-client.ts set-point height_2 1.18
  *   npx tsx scripts/bridge-client.ts eval-iou

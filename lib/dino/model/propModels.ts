@@ -1,19 +1,19 @@
 import * as THREE from 'three';
 import {
   createBarkOrTimberPbrMaps,
+  createCleavedBoulderGeometry,
   createGnarledTubeGeometry,
-  createGranitePbrMaps,
-  createSakuteikiBoulderGeometry,
+  createPrehistoricStonePbrMaps,
   heightBufferToNormalMap,
   mulberry32,
-} from '../inspector/wabiSabiToolkit';
+} from '../inspector/prehistoricToolkit';
 import {
   createLoftedTubeGeometry,
   mergeSculptedGeometries,
-} from './proceduralMesh';
+} from './propGeoUtils';
 
 /**
- * Redesigned Wabi-Sabi & Sakuteiki 3D World Props
+ * Prehistoric 3D World Props
  * (Prehistoric Rookery Nest, Speckled Calcium-Pore Dino Egg, Lofted Femur Haunch Meat, Roar Ring)
  *
  * Strictly adheres to the 7 Universal Laws of Asset Refinement:
@@ -22,7 +22,7 @@ import {
  * - Law 3: Verified Outward CCW Winding Order
  * - Law 4: Local Ground-Plane Invariance (Seated flush at y = 0.000m)
  * - Law 5: Nyquist Frequency Separation (Low-freq Vertex Crevice AO + High-freq 3-Map PBR)
- * - Law 6: Linear sRGB & Dark Rhizoid Selvage Rim Calibration
+ * - Law 6: Linear sRGB & Dark Organic Selvage Rim Calibration
  */
 
 let cachedNestRimGeo: THREE.BufferGeometry | null = null;
@@ -113,7 +113,7 @@ function getNestAssets(maxAnisotropy: number) {
   }
 
   if (!cachedNestBedGeo) {
-    // Sculpted concave Sugigoke velvet moss bowl seated at y = 0.000m with radial cavity AO
+    // Sculpted concave prehistoric fern-moss bowl seated at y = 0.000m with radial cavity AO
     const lathePts: THREE.Vector2[] = [];
     const steps = 14;
     for (let i = 0; i <= steps; i++) {
@@ -125,9 +125,10 @@ function getNestAssets(maxAnisotropy: number) {
         Math.sin(t * Math.PI * 3) * 0.012;
       lathePts.push(new THREE.Vector2(r, y));
     }
-    // Close bottom disc at y = 0.000m so it never floats
+    // Close bottom disc at y = 0.000m then reverse bottom->top so LatheGeometry normals face strictly outward CCW (0 inv)
     lathePts.push(new THREE.Vector2(1.38, 0.0));
     lathePts.push(new THREE.Vector2(0.0, 0.0));
+    lathePts.reverse();
 
     const bed = new THREE.LatheGeometry(lathePts, 32);
     const pos = bed.attributes.position;
@@ -152,11 +153,11 @@ function getNestAssets(maxAnisotropy: number) {
   }
 
   if (!cachedNestStones) {
-    // 3 distinct Sakuteiki multi-plane cleavage boulder archetypes seated flush at y = 0
+    // 3 distinct multi-plane cleavage boulder archetypes seated flush at y = 0
     cachedNestStones = [
-      createSakuteikiBoulderGeometry(0.34, 0.25, 0.29, 7101, 0.22),
-      createSakuteikiBoulderGeometry(0.31, 0.28, 0.33, 7209, 0.24),
-      createSakuteikiBoulderGeometry(0.37, 0.23, 0.28, 7317, 0.2),
+      createCleavedBoulderGeometry(0.34, 0.25, 0.29, 7101, 0.22),
+      createCleavedBoulderGeometry(0.31, 0.28, 0.33, 7209, 0.24),
+      createCleavedBoulderGeometry(0.37, 0.23, 0.28, 7317, 0.2),
     ];
   }
 
@@ -190,7 +191,7 @@ function getNestAssets(maxAnisotropy: number) {
         const h = Math.max(0, Math.min(1, 0.5 + tuft * 0.35 + (rng() - 0.5) * 0.2));
         heights[idx] = h;
 
-        // Sugigoke Kyoto velvet moss palette with dark rhizoid undertones
+        // Prehistoric forest moss palette with dark organic undertones
         diffData[idx4] = Math.round(54 + h * 44);
         diffData[idx4 + 1] = Math.round(84 + h * 58);
         diffData[idx4 + 2] = Math.round(38 + h * 26);
@@ -230,7 +231,7 @@ function getNestAssets(maxAnisotropy: number) {
   }
 
   if (!cachedNestStoneMat) {
-    const stonePbr = createGranitePbrMaps(88812, 256, maxAnisotropy, 0.42);
+    const stonePbr = createPrehistoricStonePbrMaps(88812, 256, maxAnisotropy, 0.42);
     cachedNestStoneMat = new THREE.MeshStandardMaterial({
       map: stonePbr.map,
       roughnessMap: stonePbr.roughnessMap,
@@ -259,20 +260,20 @@ export function createNestGroup(
   const { rimGeo, bedGeo, stoneGeos, twigMat, mossMat, stoneMat } =
     getNestAssets(maxAnisotropy);
   const group = new THREE.Group();
-  group.name = 'wabi_sabi_nest_group';
+  group.name = 'prehistoric_nest_group';
 
-  const rim = new THREE.Mesh(rimGeo, twigMat);
+  const rim = new THREE.Mesh(rimGeo ?? undefined, twigMat);
   rim.name = 'nest_gnarled_twig_rim';
   rim.castShadow = castShadow;
   rim.receiveShadow = true;
   group.add(rim);
 
-  const bed = new THREE.Mesh(bedGeo, mossMat);
-  bed.name = 'nest_sugigoke_moss_bed';
+  const bed = new THREE.Mesh(bedGeo ?? undefined, mossMat);
+  bed.name = 'nest_fern_moss_bed';
   bed.receiveShadow = true;
   group.add(bed);
 
-  // Ring of 8 Sakuteiki Ne-ishi (root-anchoring) granite stones seated flush at y = 0.000m
+  // Ring of 8 root-anchoring boulders seated flush at y = 0.000m
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.25;
     const stoneGeo = stoneGeos[i % stoneGeos.length];
@@ -454,7 +455,7 @@ export function createEggMesh(
   maxAnisotropy = 4,
 ): THREE.Group {
   const group = new THREE.Group();
-  group.name = 'wabi_sabi_egg_group';
+  group.name = 'prehistoric_egg_group';
   const mesh = new THREE.Mesh(
     getEggGeometry(),
     getEggMaterial(accentColor, maxAnisotropy),
@@ -662,15 +663,15 @@ export function createMeatMesh(
   const { haunchGeo, boneGeo, meatMat, boneMat } =
     getMeatAssets(maxAnisotropy);
   const group = new THREE.Group();
-  group.name = 'wabi_sabi_meat_group';
+  group.name = 'prehistoric_meat_group';
 
-  const haunch = new THREE.Mesh(haunchGeo, meatMat);
+  const haunch = new THREE.Mesh(haunchGeo ?? undefined, meatMat);
   haunch.name = 'meat_lofted_femur_haunch';
   haunch.castShadow = castShadow;
   haunch.receiveShadow = true;
   group.add(haunch);
 
-  const bone = new THREE.Mesh(boneGeo, boneMat);
+  const bone = new THREE.Mesh(boneGeo ?? undefined, boneMat);
   bone.name = 'meat_marrow_femur_bone';
   bone.castShadow = castShadow;
   bone.receiveShadow = true;

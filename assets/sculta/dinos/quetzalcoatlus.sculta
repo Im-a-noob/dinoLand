@@ -1,0 +1,143 @@
+# Quetzalcoatlus — Sculpted Colossal Azhdarchid Pterosaur (World Meters)
+# Giant soared wing span, towering stiff neck, keeled sternum, crest & spear beak
+
+hs = 1.0
+sn = 1.0
+jd = 1.0
+mb = 1.0
+lb = 1.0
+tl = 1.0
+fs = 1.0
+ct = 1.0
+
+def sqc(t, sq) = cos(t) * (1 + sq * sin(t) * sin(t))
+def sqs(t, sq) = sin(t) * (1 + sq * cos(t) * cos(t))
+def oval(rx, ry, cy=0, n=12, sq=0.18) = [(sqc(i * 2 * pi / n, sq) * rx, cy + sqs(i * 2 * pi / n, sq) * ry) for i in range(n)]
+
+_sn_tip = 1.44 + 1.44 * hs * sn
+_tail_tip = -0.98 * tl
+
+_spine = loft([
+  (_tail_tip, oval(0.050, 0.050, 1.52, 10, 0.12)),
+  (-0.48 * tl, oval(0.145 * mb, 0.155 * mb, 1.52, 12, 0.18)),
+  (0.00, oval(0.235 * mb, 0.225 * mb, 1.54, 12, 0.22)),
+  (0.38, oval(0.210 * mb, 0.205 * mb, 1.60, 12, 0.22)),
+  (0.94, oval(0.128 * mb, 0.142 * mb, 1.78, 12, 0.18)),
+  (1.44, oval(0.130 * hs, 0.142 * hs, 1.94, 12, 0.20)),
+  (1.88, oval(0.095 * hs, 0.100 * hs, 1.93, 12, 0.18)),
+  (_sn_tip - 0.24 * hs, oval(0.056 * hs, 0.060 * hs, 1.91, 10, 0.16)),
+  (_sn_tip, oval(0.042 * hs, 0.042 * hs, 1.90, 10, 0.12))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+
+# Sagittal cranial keel crest & deep avian pectoral sternum keel
+_crest = loft([
+  (1.24, oval(0.036 * hs, 0.058 * hs * fs, 2.02, 8, 0.2)),
+  (1.58, oval(0.040 * hs, 0.125 * hs * fs, 2.08, 8, 0.25)),
+  (2.04, oval(0.032 * hs, 0.050 * hs * fs, 2.00, 8, 0.2))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+_pectoral_keel = sphere(0.20 * mb, segs=10) | scale(0.86, 1.48, 0.88) | move(0, -0.26, 1.48)
+
+# Articulated giant soaring wing arm spars (+X) with shoulder muscle & 3 clawed wrist digits
+_sh_L = sphere(0.135 * lb, segs=10) | scale(1.10, 1.15, 0.90) | move(0.20 * lb, -0.38, 1.59)
+_arm_main_L = sweep(
+  oval(0.078 * lb, 0.072 * lb, 0, 8, 0.15),
+  [
+    (0.18 * lb, -0.38, 1.59),
+    (0.74 * lb * fs, -0.46, 1.60),
+    (1.26 * lb * fs, -0.52, 1.61),
+    (2.52 * lb * fs, -0.08, 1.58)
+  ],
+  scale_end=0.58
+)
+_wd1_L = sweep(oval(0.040 * lb, 0.038 * lb, 0, 6, 0.12), [(1.22 * lb * fs, -0.49, 1.60), (1.15 * lb * fs, -0.68, 1.59)], scale_end=0.80)
+_wd2_L = sweep(oval(0.040 * lb, 0.038 * lb, 0, 6, 0.12), [(1.26 * lb * fs, -0.49, 1.60), (1.25 * lb * fs, -0.70, 1.59)], scale_end=0.80)
+_wd3_L = sweep(oval(0.040 * lb, 0.038 * lb, 0, 6, 0.12), [(1.30 * lb * fs, -0.48, 1.60), (1.35 * lb * fs, -0.67, 1.59)], scale_end=0.80)
+_arm_L = _sh_L | add(_arm_main_L) | add(_wd1_L) | add(_wd2_L) | add(_wd3_L)
+
+_leg_shaft_L = sweep(
+  oval(0.070 * lb, 0.076 * lb, 0, 8, 0.15),
+  bezier([(0.16 * lb, 0.38, 1.48), (0.22 * lb, 0.74, 1.26), (0.22 * lb, 1.04, 1.12)], segs=8),
+  scale_end=0.68
+)
+_ft_1_L = sweep(oval(0.040 * lb, 0.038 * lb, 0, 6, 0.12), [(0.22 * lb, 0.98, 1.15), (0.16 * lb, 1.18, 1.05)], scale_end=0.78)
+_ft_2_L = sweep(oval(0.040 * lb, 0.038 * lb, 0, 6, 0.12), [(0.22 * lb, 0.98, 1.15), (0.28 * lb, 1.18, 1.05)], scale_end=0.78)
+_leg_L = _leg_shaft_L | add(_ft_1_L) | add(_ft_2_L)
+
+_lip_y = 1.90
+_pal_len = 1.32 * hs * sn
+_pal_front = _sn_tip + 0.06
+_palate_cut = box(0.36 * hs, _pal_len, 0.16 * hs) | move(0, -(_pal_front - _pal_len * 0.5), _lip_y - 0.08 * hs)
+_eye_y = -1.56
+_eye_z = 1.98
+_eye_cut_L = sphere(0.048 * hs, segs=10) | scale(1.2, 1.1, 1.0) | move(0.116 * hs, _eye_y, _eye_z)
+_naris_cut_L = sphere(0.024 * hs, segs=8) | scale(2.0, 1.4, 0.9) | move(0.088 * hs, -2.02, 1.96)
+
+_fused_body = (
+  _spine
+  | add(_pectoral_keel)
+  | add(_crest)
+  | add(_arm_L | mirror(x))
+  | add(_leg_L | mirror(x))
+  | remesh(voxel_size=0.038)
+  | decimate(ratio=0.38)
+)
+
+body__skin__hull = (
+  _fused_body
+  | cut(_palate_cut)
+  | cut(_eye_cut_L | mirror(x))
+  | cut(_naris_cut_L | mirror(x))
+  | smooth(48)
+  | mat("skin", color=(0.46, 0.40, 0.32), roughness=0.68)
+)
+
+# Thickened non-paper-thin scalloped patagium membranes (separate clean single-shell L & R)
+wing__membrane__patagium_L = loft([
+  (0.08 * lb, oval(0.42, 0.024, 0.10, 10, 0.2)),
+  (1.26 * lb * fs, oval(0.34, 0.020, 0.18, 10, 0.2)),
+  (2.48 * lb * fs, oval(0.11, 0.015, -0.02, 10, 0.15))
+]) | rot(0, 90, 0) | rot(90, 0, 0) | move(0, -0.12, 1.58) | smooth(40) | mat("membrane", color=(0.82, 0.62, 0.36), roughness=0.52)
+
+wing__membrane__patagium_R = loft([
+  (-2.48 * lb * fs, oval(0.11, 0.015, -0.02, 10, 0.15)),
+  (-1.26 * lb * fs, oval(0.34, 0.020, 0.18, 10, 0.2)),
+  (-0.08 * lb, oval(0.42, 0.024, 0.10, 10, 0.2))
+]) | rot(0, 90, 0) | rot(90, 0, 0) | move(0, -0.12, 1.58) | smooth(40) | mat("membrane", color=(0.82, 0.62, 0.36), roughness=0.52)
+
+head__eye__eye_L = sphere(0.038 * hs, segs=12) | scale(0.84, 1.04, 0.94) | move(0.098 * hs, _eye_y, _eye_z) | smooth(45) | mat("eye", color=(0.94, 0.72, 0.18), roughness=0.14)
+head__eye__eye_R = sphere(0.038 * hs, segs=12) | scale(0.84, 1.04, 0.94) | move(-0.098 * hs, _eye_y, _eye_z) | smooth(45) | mat("eye", color=(0.94, 0.72, 0.18), roughness=0.14)
+
+head__bone__beak = loft([
+  (1.94, oval(0.060 * hs, 0.052 * hs, 1.91, 10, 0.18)),
+  (_sn_tip + 0.08 * hs * sn, oval(0.014 * hs, 0.016 * hs, 1.89, 10, 0.12))
+]) | rot(90, 0, 0) | smooth(30) | mat("bone", color=(0.86, 0.68, 0.30), roughness=0.42)
+
+_jaw_z0 = 1.44
+_jaw_z1 = _sn_tip - 0.04 * hs * sn
+_jaw_y0 = 1.85
+_jaw_y1 = 1.85
+_mand_raw = loft([
+  (_jaw_z0, oval(0.086 * hs, 0.044 * jd * hs, _jaw_y0, 10, 0.18)),
+  (_jaw_z0 + 0.30 * hs, oval(0.066 * hs, 0.038 * jd * hs, _jaw_y0 - 0.01, 10, 0.18)),
+  (_jaw_z1, oval(0.020 * hs, 0.016 * jd * hs, _jaw_y1, 10, 0.12))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+_jaw_trough = loft([
+  (_jaw_z0 + 0.135 * hs, oval(0.056 * hs, 0.028 * jd * hs, _jaw_y0 + 0.018, 8, 0.2)),
+  (_jaw_z1 - 0.08 * hs * sn, oval(0.012 * hs, 0.014 * jd * hs, _jaw_y1 + 0.014, 8, 0.2))
+]) | rot(90, 0, 0)
+jaw__skin__mandible = _mand_raw | cut(_jaw_trough) | smooth(42) | mat("skin", color=(0.64, 0.58, 0.50), roughness=0.70)
+
+jaw__bone__beak = loft([
+  (1.96, oval(0.046 * hs, 0.032 * jd * hs, 1.85, 10, 0.16)),
+  (_sn_tip + 0.05 * hs * sn, oval(0.012 * hs, 0.014 * jd * hs, 1.87, 10, 0.12))
+]) | rot(90, 0, 0) | smooth(30) | mat("bone", color=(0.86, 0.68, 0.30), roughness=0.42)
+
+head__mouth__palate = loft([
+  (_jaw_z0 + 0.12 * hs, oval(0.062 * hs, 0.014 * hs, _lip_y + 0.008, 8, 0.2)),
+  (_jaw_z1 - 0.10 * hs * sn, oval(0.016 * hs, 0.008 * hs, _lip_y + 0.008, 8, 0.2))
+]) | rot(90, 0, 0) | smooth(40) | mat("mouth", color=(0.56, 0.22, 0.24), roughness=0.35)
+
+jaw__mouth__tongue = loft([
+  (_jaw_z0 + 0.14 * hs, oval(0.042 * hs, 0.014 * hs, _jaw_y0 - 0.014, 8, 0.1)),
+  (_jaw_z1 - 0.16 * hs * sn, oval(0.012 * hs, 0.006 * hs, _jaw_y1 - 0.004, 8, 0.1))
+]) | rot(90, 0, 0) | smooth(42) | mat("mouth", color=(0.68, 0.26, 0.30), roughness=0.30)

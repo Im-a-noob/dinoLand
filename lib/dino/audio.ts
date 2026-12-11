@@ -93,6 +93,12 @@ export class DinoAudioEngine {
   private muted = false;
   private noiseBuffer: AudioBuffer | null = null;
   private preloadedBuffers = new Map<string, AudioBuffer>();
+  private rainSrc: AudioBufferSourceNode | null = null;
+  private rainGain: GainNode | null = null;
+  private waterfallSrc: AudioBufferSourceNode | null = null;
+  private waterfallGain: GainNode | null = null;
+  private ambienceReady = false;
+  private natureChirpTimer = 1.8;
 
   constructor(muted = false) {
     this.muted = muted;
@@ -100,6 +106,11 @@ export class DinoAudioEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.rainGain?.gain.setTargetAtTime(0, now, 0.06);
+      this.waterfallGain?.gain.setTargetAtTime(0, now, 0.06);
+    }
   }
 
   public isMuted(): boolean {
@@ -820,7 +831,384 @@ export class DinoAudioEngine {
     osc.stop(now + 0.5);
   }
 
+  public playEggTap(progress01: number): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const baseFreq = 320 + Math.max(0, Math.min(1, progress01)) * 280;
+
+    // Crisp hollow shell tap
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq * 1.4, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.65, now + 0.08);
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+
+    // Cheerful rising harmonic ping
+    const ping = this.ctx.createOscillator();
+    const pg = this.ctx.createGain();
+    ping.type = 'sine';
+    ping.frequency.setValueAtTime(baseFreq * 1.5, now + 0.02);
+    pg.gain.setValueAtTime(0.001, now + 0.02);
+    pg.gain.linearRampToValueAtTime(0.11, now + 0.04);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    ping.connect(pg);
+    pg.connect(this.ctx.destination);
+    ping.start(now + 0.02);
+    ping.stop(now + 0.21);
+  }
+
+  public playMudSplash(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(620, now);
+      filt.frequency.exponentialRampToValueAtTime(220, now + 0.35);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.22, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      filtConnect(src, filt, g, this.ctx.destination);
+      src.start(now);
+      src.stop(now + 0.4);
+    }
+    [210, 315].forEach((f, idx) => {
+      if (!this.ctx) return;
+      const t = now + idx * 0.08;
+      const b = this.ctx.createOscillator();
+      const bg = this.ctx.createGain();
+      b.type = 'sine';
+      b.frequency.setValueAtTime(f, t);
+      b.frequency.exponentialRampToValueAtTime(f * 1.65, t + 0.09);
+      bg.gain.setValueAtTime(0.12, t);
+      bg.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      b.connect(bg);
+      bg.connect(this.ctx.destination);
+      b.start(t);
+      b.stop(t + 0.12);
+    });
+  }
+
+  public playClawSharpen(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.Q.value = 3.2;
+      filt.frequency.setValueAtTime(1100, now);
+      filt.frequency.exponentialRampToValueAtTime(3400, now + 0.22);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      filtConnect(src, filt, g, this.ctx.destination);
+      src.start(now);
+      src.stop(now + 0.28);
+    }
+    const ring = this.ctx.createOscillator();
+    const rg = this.ctx.createGain();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(880, now + 0.1);
+    ring.frequency.exponentialRampToValueAtTime(1320, now + 0.28);
+    rg.gain.setValueAtTime(0.1, now + 0.1);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    ring.connect(rg);
+    rg.connect(this.ctx.destination);
+    ring.start(now + 0.1);
+    ring.stop(now + 0.36);
+  }
+
+  public playFruitChomp(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    [523.25, 659.25].forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const t = now + idx * 0.065;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.13, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    });
+  }
+
+  public playBounceBoing(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.3);
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.36);
+  }
+
+  public playTreeShake(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(920, now);
+      filt.Q.value = 0.9;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.16, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      filtConnect(src, filt, g, this.ctx.destination);
+      src.start(now);
+      src.stop(now + 0.3);
+    }
+    const thud = this.ctx.createOscillator();
+    const tg = this.ctx.createGain();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(145, now);
+    thud.frequency.exponentialRampToValueAtTime(58, now + 0.18);
+    tg.gain.setValueAtTime(0.18, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    thud.connect(tg);
+    tg.connect(this.ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.22);
+  }
+
+  public playRockSmash(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(1100, now);
+      filt.frequency.exponentialRampToValueAtTime(220, now + 0.32);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.24, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      filtConnect(src, filt, g, this.ctx.destination);
+      src.start(now);
+      src.stop(now + 0.36);
+    }
+    const osc = this.ctx.createOscillator();
+    const og = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.24);
+    og.gain.setValueAtTime(0.2, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    osc.connect(og);
+    og.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.28);
+  }
+
+  public playSniff(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    [0, 0.13].forEach((offset) => {
+      if (!this.ctx || !this.noiseBuffer) return;
+      const t = now + offset;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1850, t);
+      filt.Q.value = 1.6;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      filtConnect(src, filt, g, this.ctx.destination);
+      src.start(t);
+      src.stop(t + 0.1);
+    });
+  }
+
+  public playWildEggFound(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const t = now + idx * 0.075;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.15, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+
+  public playFlowerGateChime(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    [587.33, 739.99, 880].forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const t = now + idx * 0.06;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.13, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  private ensureAmbienceLoops(): void {
+    if (this.ambienceReady || !this.ctx || !this.noiseBuffer) return;
+    if (this.ctx.state !== 'running') return;
+
+    const rainSrc = this.ctx.createBufferSource();
+    rainSrc.buffer = this.noiseBuffer;
+    rainSrc.loop = true;
+    const rainFilt = this.ctx.createBiquadFilter();
+    rainFilt.type = 'bandpass';
+    rainFilt.frequency.value = 1650;
+    rainFilt.Q.value = 0.65;
+    const rainGain = this.ctx.createGain();
+    rainGain.gain.value = 0;
+    filtConnect(rainSrc, rainFilt, rainGain, this.ctx.destination);
+    rainSrc.start();
+
+    const wfSrc = this.ctx.createBufferSource();
+    wfSrc.buffer = this.noiseBuffer;
+    wfSrc.loop = true;
+    const wfFilt = this.ctx.createBiquadFilter();
+    wfFilt.type = 'lowpass';
+    wfFilt.frequency.value = 540;
+    const wfGain = this.ctx.createGain();
+    wfGain.gain.value = 0;
+    filtConnect(wfSrc, wfFilt, wfGain, this.ctx.destination);
+    wfSrc.start();
+
+    this.rainSrc = rainSrc;
+    this.rainGain = rainGain;
+    this.waterfallSrc = wfSrc;
+    this.waterfallGain = wfGain;
+    this.ambienceReady = true;
+  }
+
+  public updateAmbience(
+    dt: number,
+    state: {
+      isNight: boolean;
+      rainIntensity: number;
+      waterfallProx: number;
+      active: boolean;
+    },
+  ): void {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    this.ensureAmbienceLoops();
+    const now = this.ctx.currentTime;
+
+    if (this.muted || !state.active) {
+      this.rainGain?.gain.setTargetAtTime(0, now, 0.12);
+      this.waterfallGain?.gain.setTargetAtTime(0, now, 0.12);
+      return;
+    }
+
+    const targetRain = Math.max(0, Math.min(1, state.rainIntensity)) * 0.045;
+    const targetWf = Math.max(0, Math.min(1, state.waterfallProx)) * 0.06;
+    this.rainGain?.gain.setTargetAtTime(targetRain, now, 0.25);
+    this.waterfallGain?.gain.setTargetAtTime(targetWf, now, 0.25);
+
+    this.natureChirpTimer -= dt;
+    if (this.natureChirpTimer <= 0) {
+      this.natureChirpTimer = state.isNight ? 2.4 + Math.random() * 2.2 : 3.2 + Math.random() * 3.4;
+      if (state.rainIntensity < 0.65) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        if (state.isNight) {
+          // Gentle nighttime cricket trill
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(3400 + Math.random() * 450, now);
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.018, now + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.14);
+        } else {
+          // Soft daytime tropical bird chirp
+          const f0 = 1450 + Math.random() * 550;
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f0, now);
+          osc.frequency.exponentialRampToValueAtTime(f0 * 1.32, now + 0.07);
+          osc.frequency.exponentialRampToValueAtTime(f0 * 0.92, now + 0.16);
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.022, now + 0.025);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.2);
+        }
+      }
+    }
+  }
+
   public dispose(): void {
+    try {
+      this.rainSrc?.stop();
+      this.waterfallSrc?.stop();
+    } catch {
+      // Ignore already stopped sources
+    }
+    this.rainSrc = null;
+    this.rainGain = null;
+    this.waterfallSrc = null;
+    this.waterfallGain = null;
+    this.ambienceReady = false;
     this.preloadedBuffers.clear();
     this.noiseBuffer = null;
     if (this.ctx) {

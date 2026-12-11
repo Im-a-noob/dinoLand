@@ -6,12 +6,18 @@ export type SpeciesId =
   | 'pteranodon'
   | 'quetzalcoatlus'
   | 'mosasaurus'
-  | 'plesiosaurus';
+  | 'plesiosaurus'
+  | 'titanosaurus'
+  | 'stegosaurus'
+  | 'ankylosaurus'
+  | 'parasaurolophus';
 export type LocomotionDomain = 'land' | 'sky' | 'aquatic';
 export type DietType = 'carnivore' | 'herbivore';
 export type LifeStageId = 'hatchling' | 'juvenile' | 'subadult' | 'adult';
 export type QualityTier = 'ultra' | 'balanced' | 'lite';
 export type GameMode = 'menu' | 'hatching' | 'playing' | 'fainted';
+export type WorldTimePhase = 'dawn' | 'day' | 'dusk' | 'night';
+export type WeatherKind = 'clear' | 'rain';
 
 export interface SpeciesCombatKit {
   primaryName: string;
@@ -408,7 +414,23 @@ export interface CombatOverlayFrame {
 export interface MinimapBlip {
   dx: number; // world offset X relative to player
   dz: number; // world offset Z relative to player
-  kind: 'enemy' | 'elite' | 'pack' | 'nest' | 'loot' | 'lagoon' | 'shrine' | 'orb';
+  kind: 'enemy' | 'elite' | 'pack' | 'nest' | 'loot' | 'lagoon' | 'shrine' | 'orb' | 'friend';
+}
+
+export type CoopTransportMode = 'auto' | 'lan' | 'p2p';
+
+export type CoopActiveTransport = 'lan' | 'p2p' | null;
+
+export interface CoopHudSnapshot {
+  connected: boolean;
+  roomCode: string | null;
+  peerCount: number;
+  peerNames: string[];
+  playerName: string;
+  status: 'idle' | 'connecting' | 'connected' | 'error';
+  error: string | null;
+  transport: CoopActiveTransport;
+  lanHost: string | null;
 }
 
 export interface ToastNotice {
@@ -652,6 +674,26 @@ export interface HudSnapshot {
   canBuildNest: boolean;
   canActivateShrine: boolean;
   nearbyShrineLabel: string | null;
+  hatchTaps: number;
+  hatchTapsRequired: number;
+  canMudBath: boolean;
+  canSharpenClaws: boolean;
+  canEatExoticFruit: boolean;
+  nearbyExoticFruitLabel: string | null;
+  mudBathTimer: number;
+  sharpenBuffTimer: number;
+  timeOfDay: number;
+  timePhase: WorldTimePhase;
+  weather: WeatherKind;
+  peacefulMode: boolean;
+  isSleeping: boolean;
+  sniffActive: boolean;
+  sniffTargetLabel: string | null;
+  collectedWildEggs: number;
+  totalWildEggs: number;
+  flowerSpeedTimer: number;
+  canShakeTree: boolean;
+  canCollectWildEgg: boolean;
   cameraMode: CameraMode;
   desktopControlScheme: DesktopControlScheme;
   activeUltimateId: UltimateSkillId;
@@ -699,6 +741,7 @@ export interface HudSnapshot {
   physicsIk: PhysicsIkConfig;
   physicsTelemetry: PhysicsTelemetrySnapshot;
   dof: DepthOfFieldConfig;
+  coop: CoopHudSnapshot;
 }
 
 export interface SavedProgress {
@@ -708,6 +751,7 @@ export interface SavedProgress {
   selectedSkin: string;
   qualityTier: QualityTier;
   muted: boolean;
+  peacefulMode?: boolean;
   completedQuests: string[];
   bestGrowthBySpecies: Record<SpeciesId, number>;
   skillPointsEarned: number;

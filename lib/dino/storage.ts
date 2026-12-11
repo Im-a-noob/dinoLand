@@ -14,6 +14,7 @@ export function getDefaultProgress(): SavedProgress {
     selectedSkin: 'mossback',
     qualityTier: 'balanced',
     muted: false,
+    peacefulMode: true,
     completedQuests: [],
     bestGrowthBySpecies: {
       trex: 0,
@@ -24,6 +25,10 @@ export function getDefaultProgress(): SavedProgress {
       quetzalcoatlus: 0,
       mosasaurus: 0,
       plesiosaurus: 0,
+      titanosaurus: 0,
+      stegosaurus: 0,
+      ankylosaurus: 0,
+      parasaurolophus: 0,
     },
     skillPointsEarned: 3, // Start with 3 skill points so players can immediately customize a build & unlock an active skill!
     skillRanks: {},
@@ -49,6 +54,10 @@ export function loadProgress(): SavedProgress {
       selectedSkin: parsed.selectedSkin ?? defaults.selectedSkin,
       qualityTier: parsed.qualityTier ?? defaults.qualityTier,
       muted: Boolean(parsed.muted),
+      peacefulMode:
+        typeof parsed.peacefulMode === 'boolean'
+          ? parsed.peacefulMode
+          : defaults.peacefulMode,
       completedQuests: Array.isArray(parsed.completedQuests)
         ? parsed.completedQuests
         : [],

@@ -9,8 +9,8 @@ import {
 } from './types';
 
 /**
- * Generates all 14 Dinosaur Fauna InspectorTargets + 4 Botanical, Lithic & Architecture Targets
- * (18+ total targets with multiple variants).
+ * Generates all 8 Dinosaur Fauna InspectorTargets + 4 Prehistoric Flora, Lithic & Architecture Targets
+ * (12 total targets with multiple variants).
  */
 const DINO_TARGETS: InspectorTarget[] = SPECIES_LIST.map((def) => ({
   id: def.id,

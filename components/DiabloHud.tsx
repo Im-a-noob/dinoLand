@@ -7,6 +7,12 @@ import {
   MinimapBlip,
   TargetInfo,
 } from '@/lib/dino/types';
+import {
+  getTerrainHeight,
+  ISLAND_RADIUS,
+  RIDGE_CENTER,
+  WATER_LEVEL,
+} from '@/lib/dino/terrain';
 
 export function LiquidOrb({
   variant,
@@ -440,6 +446,89 @@ export function BossTargetBar({
   );
 }
 
+const TOPO_MAP_HALF_M = Math.round(ISLAND_RADIUS * 1.12);
+const TOPO_MAP_PX = 256;
+let cachedTopoMapCanvas: HTMLCanvasElement | null = null;
+
+function getIslandTopoCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedTopoMapCanvas) return cachedTopoMapCanvas;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = TOPO_MAP_PX;
+  canvas.height = TOPO_MAP_PX;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const img = ctx.createImageData(TOPO_MAP_PX, TOPO_MAP_PX);
+  const data = img.data;
+  const stepM = (TOPO_MAP_HALF_M * 2) / TOPO_MAP_PX;
+
+  for (let py = 0; py < TOPO_MAP_PX; py++) {
+    const wz = -TOPO_MAP_HALF_M + (py + 0.5) * stepM;
+    for (let px = 0; px < TOPO_MAP_PX; px++) {
+      const wx = -TOPO_MAP_HALF_M + (px + 0.5) * stepM;
+      const h = getTerrainHeight(wx, wz);
+      const hDx = getTerrainHeight(wx + 1.2, wz);
+      const hDz = getTerrainHeight(wx, wz + 1.2);
+      const shade = Math.max(-0.22, Math.min(0.22, ((h - hDx) + (h - hDz)) * 0.16));
+
+      let r = 16;
+      let g = 62;
+      let b = 82;
+
+      if (h < WATER_LEVEL - 1.2) {
+        r = 14;
+        g = 54;
+        b = 76;
+      } else if (h < WATER_LEVEL + 0.08) {
+        const t = Math.max(0, Math.min(1, (h + 1.2) / 1.28));
+        r = Math.round(22 + t * 22);
+        g = Math.round(88 + t * 44);
+        b = Math.round(108 + t * 24);
+      } else if (h < 0.95) {
+        r = 168;
+        g = 152;
+        b = 110;
+      } else if (h < 5.6) {
+        const t = (h - 0.95) / 4.65;
+        r = Math.round(58 + t * 14);
+        g = Math.round(104 - t * 14);
+        b = Math.round(48 + t * 8);
+      } else {
+        const t = Math.min(1, (h - 5.6) / 6.0);
+        r = Math.round(82 - t * 12);
+        g = Math.round(86 - t * 18);
+        b = Math.round(68 - t * 6);
+      }
+
+      // Volcanic Basalt Ridge dark stone tint
+      const ridgeDist = Math.hypot(wx - RIDGE_CENTER.x, wz - RIDGE_CENTER.z);
+      if (ridgeDist < 68 && h > 5.0) {
+        const rw = Math.min(0.75, (1 - ridgeDist / 68) * 0.9);
+        r = Math.round(r * (1 - rw) + 56 * rw);
+        g = Math.round(g * (1 - rw) + 46 * rw);
+        b = Math.round(b * (1 - rw) + 44 * rw);
+      }
+
+      // Subtle topographic contour rings every 2.5m elevation
+      const contour = h > 0.2 ? Math.abs(((h / 2.5) % 1) - 0.5) : 1;
+      const contourDark = contour < 0.05 ? 0.84 : 1.0;
+
+      const light = Math.max(0.72, Math.min(1.24, (1 + shade) * contourDark));
+      const idx4 = (py * TOPO_MAP_PX + px) * 4;
+      data[idx4] = Math.max(0, Math.min(255, Math.round(r * light)));
+      data[idx4 + 1] = Math.max(0, Math.min(255, Math.round(g * light)));
+      data[idx4 + 2] = Math.max(0, Math.min(255, Math.round(b * light)));
+      data[idx4 + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  cachedTopoMapCanvas = canvas;
+  return canvas;
+}
+
 export function SanctuaryMinimap({
   biome,
   coords,
@@ -455,10 +544,45 @@ export function SanctuaryMinimap({
   compact?: boolean;
   hideBiomeLabel?: boolean;
 }) {
-  const radarRadius = 64;
+  const radarRadius = 110;
   // Convert heading (+Z forward) into CSS clockwise degrees (0deg = North / -Z up)
   const arrowDeg = ((-heading + Math.PI) * 180) / Math.PI;
-  void coords;
+  const mapCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = mapCanvasRef.current;
+    const topo = getIslandTopoCanvas();
+    if (!canvas || !topo) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const cSize = canvas.width;
+    const worldSpanVisible = (radarRadius * 2) / 0.88;
+    const scale = cSize / worldSpanVisible;
+    const dx = cSize * 0.5 - (coords.x + TOPO_MAP_HALF_M) * scale;
+    const dy = cSize * 0.5 - (coords.z + TOPO_MAP_HALF_M) * scale;
+    const drawSize = TOPO_MAP_HALF_M * 2 * scale;
+
+    ctx.fillStyle = '#0D3346';
+    ctx.fillRect(0, 0, cSize, cSize);
+    ctx.globalAlpha = 0.86;
+    ctx.drawImage(topo, dx, dy, drawSize, drawSize);
+    ctx.globalAlpha = 1.0;
+
+    // Soft dark vignette around dial rim for sharp contrast under blips
+    const vig = ctx.createRadialGradient(
+      cSize * 0.5,
+      cSize * 0.5,
+      cSize * 0.25,
+      cSize * 0.5,
+      cSize * 0.5,
+      cSize * 0.5,
+    );
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(8,6,5,0.52)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, cSize, cSize);
+  }, [coords.x, coords.z, radarRadius]);
 
   const dialSizeClass = compact
     ? 'h-[46px] w-[46px]'
@@ -469,6 +593,13 @@ export function SanctuaryMinimap({
       <div
         className={`relative rounded-full border border-[#8E6D43]/85 bg-[#0B0807]/84 shadow-[0_6px_18px_rgba(0,0,0,0.75),inset_0_0_18px_rgba(0,0,0,0.88)] ${dialSizeClass}`}
       >
+        {/* Topographic island relief canvas clipped cleanly inside radar dial */}
+        <canvas
+          ref={mapCanvasRef}
+          width={96}
+          height={96}
+          className="pointer-events-none absolute inset-0 h-full w-full rounded-full"
+        />
         {/* Subtle concentric range rings & astrolabe crosshair */}
         <div
           className={`absolute rounded-full border border-[#9A7544]/20 ${
@@ -512,10 +643,12 @@ export function SanctuaryMinimap({
             );
           }
           const cls =
-            b.kind === 'elite'
-              ? compact
-                ? 'h-1.5 w-1.5 rotate-45 bg-[#F5C16C] shadow-[0_0_5px_#F59E0B]'
-                : 'h-1.5 w-1.5 sm:h-2 sm:w-2 rotate-45 bg-[#F5C16C] shadow-[0_0_5px_#F59E0B]'
+            b.kind === 'friend'
+              ? 'h-2 w-2 rounded-full bg-[#38BDF8] ring-1 ring-white shadow-[0_0_8px_#38BDF8]'
+              : b.kind === 'elite'
+                ? compact
+                  ? 'h-1.5 w-1.5 rotate-45 bg-[#F5C16C] shadow-[0_0_5px_#F59E0B]'
+                  : 'h-1.5 w-1.5 sm:h-2 sm:w-2 rotate-45 bg-[#F5C16C] shadow-[0_0_5px_#F59E0B]'
               : b.kind === 'shrine'
                 ? compact
                   ? 'h-1.5 w-1.5 rotate-45 border border-[#FDE68A] bg-[#38BDF8]'

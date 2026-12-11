@@ -11,6 +11,7 @@ import {
   Check,
   Copy,
   Database,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -18,7 +19,9 @@ import {
   Hammer,
   Home,
   Lock,
+  Map as MapIcon,
   Palette,
+  RefreshCw,
   Settings,
   SlidersHorizontal,
   Sparkles,
@@ -30,6 +33,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { DinoSimEngine } from '@/lib/dino/engine';
+import type { IslandExportTarget, IslandPresetId } from '@/lib/dino/terrain';
 import {
   BiomeZoneId,
   HudSnapshot,
@@ -152,6 +156,36 @@ export function SettingsPanelModal({
   const isOpen = Boolean(hud && drawer === 'settings');
   const [clearingCache, setClearingCache] = useState(false);
   const [cacheCleared, setCacheCleared] = useState(false);
+  const [mapSeed, setMapSeed] = useState<number>(133742);
+  const [mapPreset, setMapPreset] = useState<IslandPresetId>('classic');
+  const [exportingMap, setExportingMap] = useState<IslandExportTarget | null>(null);
+  const [mapStatusNote, setMapStatusNote] = useState<string | null>(null);
+
+  const onClickGenerateMap = (nextSeed = mapSeed, nextPreset = mapPreset) => {
+    const applied = engineRef.current?.regenerateIslandMap({
+      seed: nextSeed,
+      preset: nextPreset,
+    });
+    if (applied) {
+      setMapSeed(applied.seed);
+      setMapPreset(applied.preset);
+      setMapStatusNote(`Live island rebuilt · Seed #${applied.seed} (${applied.preset})`);
+    }
+  };
+
+  const onClickExportMap = async (which: IslandExportTarget) => {
+    if (!engineRef.current || exportingMap) return;
+    setExportingMap(which);
+    try {
+      const stats = await engineRef.current.exportIslandMapBundle(which);
+      const glbKb = Math.round(stats.islandGlbBytes / 1024);
+      setMapStatusNote(
+        `Exported ${which === 'all' ? '4 map files' : which} · ${glbKb} KB GLB · ${stats.walkableCells} nav cells`,
+      );
+    } finally {
+      setExportingMap(null);
+    }
+  };
 
   const onClickClearCache = async () => {
     if (clearingCache) return;
@@ -1358,6 +1392,127 @@ export function SettingsPanelModal({
                           : 'Off'}
                       </button>
                     </div>
+                  </div>
+
+                  {/* Procedural Island Map Studio & GLB/Tile/Navmesh Exporter */}
+                  <div className="rounded-[4px] border border-[#8E6D43]/35 bg-[#140E0C] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <MapIcon className="h-4 w-4 text-[#F5C16C]" />
+                          <span className="font-display text-sm font-bold text-[#F5E6CC]">
+                            Island Map Studio &amp; GLB Exporter
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#BFA98E]">
+                          Regenerate the island heightfield &amp; landmarks from any seed/preset, or export{' '}
+                          <span className="font-mono text-[#E8D6B9]">island.glb</span>,{' '}
+                          <span className="font-mono text-[#E8D6B9]">island_shadow.glb</span>,{' '}
+                          <span className="font-mono text-[#E8D6B9]">tile.json</span> &amp;{' '}
+                          <span className="font-mono text-[#E8D6B9]">tile.navmesh.start.txt</span>.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onClickGenerateMap(mapSeed, mapPreset)}
+                        className="inline-flex items-center gap-1.5 rounded-[3px] border border-[#E5B869] bg-gradient-to-b from-[#9A3412] to-[#7C2D12] px-3.5 py-2 text-xs font-semibold text-[#FFF7E8] transition-all hover:brightness-115 whitespace-nowrap"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Generate Live Map
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-t border-[#8E6D43]/20 pt-3">
+                      <div className="flex items-center gap-2">
+                        <label className="text-[11px] font-semibold text-[#C7B69E] whitespace-nowrap">
+                          Seed
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={2147483646}
+                          value={mapSeed}
+                          onChange={(e) => {
+                            const val = Math.max(1, parseInt(e.target.value, 10) || 133742);
+                            setMapSeed(val);
+                          }}
+                          className="w-full rounded-[3px] border border-[#8E6D43]/45 bg-[#0F0B09] px-2.5 py-1.5 font-mono text-xs text-[#F5E6CC] focus:border-[#E5B869] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = Math.floor(10000 + Math.random() * 900000);
+                            setMapSeed(next);
+                            onClickGenerateMap(next, mapPreset);
+                          }}
+                          className="rounded-[3px] border border-[#8E6D43]/45 bg-[#1B1310] px-2.5 py-1.5 text-[11px] font-semibold text-[#E8D6B9] hover:border-[#E5B869] hover:text-[#FFF3DB] whitespace-nowrap"
+                        >
+                          Randomize
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {(
+                          [
+                            ['classic', 'Classic'],
+                            ['archipelago', 'Archipelago'],
+                            ['volcanic_basin', 'Volcanic'],
+                          ] as const
+                        ).map(([pid, label]) => (
+                          <button
+                            key={pid}
+                            type="button"
+                            onClick={() => {
+                              setMapPreset(pid);
+                              onClickGenerateMap(mapSeed, pid);
+                            }}
+                            className={`flex-1 rounded-[3px] border px-2 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                              mapPreset === pid
+                                ? 'border-[#E5B869] bg-[#2B1D16] text-[#FFF3DB]'
+                                : 'border-[#8E6D43]/30 bg-[#0F0B09] text-[#A8967E] hover:text-[#F5E6CC]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 border-t border-[#8E6D43]/20 pt-3">
+                      <button
+                        type="button"
+                        disabled={exportingMap !== null}
+                        onClick={() => void onClickExportMap('all')}
+                        className="inline-flex items-center gap-1.5 rounded-[3px] border border-[#D4A75A]/75 bg-[#261B13] px-3 py-1.5 text-xs font-semibold text-[#FDE68A] transition-colors hover:bg-[#332419] disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {exportingMap === 'all' ? 'Exporting...' : 'Export All (4 Files)'}
+                      </button>
+                      {(
+                        [
+                          ['island_glb', 'island.glb'],
+                          ['shadow_glb', 'island_shadow.glb'],
+                          ['tile_json', 'tile.json'],
+                          ['navmesh', 'navmesh.txt'],
+                        ] as const
+                      ).map(([target, label]) => (
+                        <button
+                          key={target}
+                          type="button"
+                          disabled={exportingMap !== null}
+                          onClick={() => void onClickExportMap(target)}
+                          className="rounded-[3px] border border-[#8E6D43]/40 bg-[#1B1310] px-2.5 py-1.5 font-mono text-[11px] text-[#E8D6B9] transition-colors hover:border-[#E5B869] hover:text-[#FFF3DB] disabled:opacity-50 whitespace-nowrap"
+                        >
+                          {exportingMap === target ? '...' : label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {mapStatusNote && (
+                      <div className="rounded-[3px] border border-[#3F7A4D]/45 bg-[#121D15] px-3 py-1.5 font-mono text-[11px] text-[#D3E5D6]">
+                        {mapStatusNote}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

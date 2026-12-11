@@ -1,5 +1,6 @@
 export * from './gameUiTypes';
 export * from './ChampionSelectionOverlay';
+export * from './CoopRoomModal';
 export * from './TopLeftHeroStrip';
 export * from './SettingsPanelModal';
 export * from './DesktopActionDock';

@@ -202,6 +202,9 @@ export interface AiDinosaur {
   lastHitVx: number;
   lastHitVy: number;
   lastHitVz: number;
+  navPath?: Array<{ x: number; y: number; z: number }>;
+  navPathIndex?: number;
+  navRepathTimer?: number;
 }
 
 export interface PrimalShrineEntity {
@@ -265,11 +268,11 @@ export interface EngineCallbacks {
 }
 
 export const ZONE_CENTERS: Record<BiomeZoneId, { x: number; z: number; spread: number }> = {
-  core_valley: { x: NEST_SPAWN_POS.x, z: NEST_SPAWN_POS.z, spread: 28 },
-  lagoon_basin: { x: LAGOON_CENTER.x, z: LAGOON_CENTER.z, spread: 24 },
-  basalt_ridge: { x: RIDGE_CENTER.x, z: RIDGE_CENTER.z, spread: 26 },
-  mossy_bluffs: { x: -48, z: -34, spread: 28 },
-  golden_coast: { x: 0, z: 0, spread: 78 },
+  core_valley: { x: NEST_SPAWN_POS.x, z: NEST_SPAWN_POS.z, spread: 54 },
+  lagoon_basin: { x: LAGOON_CENTER.x, z: LAGOON_CENTER.z, spread: 44 },
+  basalt_ridge: { x: RIDGE_CENTER.x, z: RIDGE_CENTER.z, spread: 52 },
+  mossy_bluffs: { x: -98, z: -68, spread: 54 },
+  golden_coast: { x: 0, z: 0, spread: 158 },
 };
 
 export const ZONE_ECOSYSTEM_PLAN: Record<
@@ -278,6 +281,8 @@ export const ZONE_ECOSYSTEM_PLAN: Record<
 > = {
   core_valley: [
     { species: 'triceratops', count: 2 },
+    { species: 'titanosaurus', count: 1 },
+    { species: 'stegosaurus', count: 1 },
     { species: 'raptor', count: 2 },
     { species: 'pteranodon', count: 1 },
   ],
@@ -285,20 +290,23 @@ export const ZONE_ECOSYSTEM_PLAN: Record<
     { species: 'spinosaurus', count: 2 },
     { species: 'mosasaurus', count: 2 },
     { species: 'plesiosaurus', count: 2 },
-    { species: 'triceratops', count: 1 },
+    { species: 'titanosaurus', count: 1 },
   ],
   basalt_ridge: [
     { species: 'trex', count: 2 },
+    { species: 'ankylosaurus', count: 2 },
     { species: 'quetzalcoatlus', count: 2 },
-    { species: 'raptor', count: 2 },
+    { species: 'raptor', count: 1 },
   ],
   mossy_bluffs: [
-    { species: 'triceratops', count: 2 },
+    { species: 'stegosaurus', count: 2 },
+    { species: 'triceratops', count: 1 },
     { species: 'raptor', count: 2 },
     { species: 'pteranodon', count: 2 },
   ],
   golden_coast: [
-    { species: 'trex', count: 1 },
+    { species: 'ankylosaurus', count: 1 },
+    { species: 'titanosaurus', count: 1 },
     { species: 'plesiosaurus', count: 2 },
     { species: 'mosasaurus', count: 1 },
     { species: 'quetzalcoatlus', count: 1 },

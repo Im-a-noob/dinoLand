@@ -44,6 +44,7 @@ import {
 import {
   buildPrehistoricWorld,
   FoliageContactActor,
+  getActiveIslandLayout,
   getBiomeAt,
   getTerrainHeight,
   ISLAND_RADIUS,
@@ -188,17 +189,168 @@ function applySkillAimFacing(
   return null;
 }
 
+function collectWildEggAt(
+  engine: DinoSimEngine,
+  egg: NonNullable<WorldEnvironment['wildEggs']>[number],
+): void {
+  const wildEggs = engine.world.wildEggs ?? [];
+  egg.collected = true;
+  if (egg.mesh) egg.mesh.visible = false;
+  engine.collectedWildEggs = wildEggs.filter((e) => e.collected).length;
+  const totalEggs = wildEggs.length || 5;
+  engine.addDna(30);
+  engine.addGrowth(8);
+  engine.health = Math.min(engine.maxHealth, engine.health + 25);
+  engine.audio.playWildEggFound();
+  engine.vfx.spawnBurst({
+    x: egg.x,
+    y: egg.y + 0.8,
+    z: egg.z,
+    color: '#FDE047',
+    secondaryColor: '#A855F7',
+    count: 20,
+    speed: 6.4,
+    upwardBias: 4.8,
+  });
+  engine.spawnFloatingText(
+    egg.x,
+    egg.y + 2.2,
+    egg.z,
+    `TRỨNG BÍ MẬT ${engine.collectedWildEggs}/${totalEggs}!`,
+    'dna',
+  );
+  if (engine.collectedWildEggs >= totalEggs) {
+    engine.addDna(50);
+    engine.emitToast(
+      `Sưu tập đủ ${totalEggs}/${totalEggs} Trứng Bí Mật!`,
+      'Thưởng lớn +80 DNA · +8% Trưởng thành!',
+      'reward',
+    );
+  } else {
+    engine.emitToast(
+      `Tìm thấy Trứng Bí Mật (${engine.collectedWildEggs}/${totalEggs})`,
+      '+30 DNA · +8% Trưởng thành · +25 Máu',
+      'reward',
+    );
+  }
+  if (
+    engine.sniffTargetPos &&
+    Math.hypot(engine.sniffTargetPos.x - egg.x, engine.sniffTargetPos.z - egg.z) < 3.0
+  ) {
+    engine.sniffTargetPos = null;
+    engine.sniffTimer = 0;
+  }
+  engine.coop.broadcastEvent({ kind: 'egg_found', eggIndex: egg.index });
+  engine.pushHudSnapshot();
+}
+
+function shakeBananaTree(
+  engine: DinoSimEngine,
+  tree: NonNullable<WorldEnvironment['bananaTreeNodes']>[number],
+): boolean {
+  if (!tree.hasFruit) return false;
+  tree.hasFruit = false;
+  tree.regrowTimer = 35;
+  tree.shakeTimer = 1.0;
+  if (tree.fruitMesh) tree.fruitMesh.visible = false;
+  const dropAng = Math.atan2(engine.pz - tree.z, engine.px - tree.x) + 0.5;
+  const bx = tree.x + Math.cos(dropAng) * 2.2;
+  const bz = tree.z + Math.sin(dropAng) * 2.2;
+  const by = Math.max(WATER_LEVEL + 0.15, getTerrainHeight(bx, bz) + 0.15);
+  engine.world.spawnDroppedBanana?.(bx, by, bz);
+  engine.audio.playTreeShake();
+  engine.vfx.spawnBurst({
+    x: tree.x,
+    y: tree.y + 3.2,
+    z: tree.z,
+    color: '#FACC15',
+    secondaryColor: '#4ADE80',
+    count: 14,
+    speed: 4.8,
+    upwardBias: 3.0,
+  });
+  engine.spawnFloatingText(tree.x, tree.y + 2.6, tree.z, 'CHUỐI RƠI!', 'heal');
+  engine.coop.broadcastEvent({ kind: 'tree_shake', treeIndex: tree.index });
+  engine.pushHudSnapshot();
+  return true;
+}
+
+function hitNearbyInteractiveProps(
+  engine: DinoSimEngine,
+  cx: number,
+  cz: number,
+  radius: number,
+  power: number,
+): boolean {
+  let hit = false;
+  const rocks = engine.world.secretRocks ?? [];
+  for (let i = 0; i < rocks.length; i++) {
+    const rock = rocks[i];
+    if (rock.broken) continue;
+    if (Math.hypot(rock.x - cx, rock.z - cz) < radius + 1.8 * rock.scale) {
+      hit = true;
+      rock.hitsRemaining -= power;
+      engine.audio.playRockSmash();
+      engine.vfx.spawnBurst({
+        x: rock.x,
+        y: rock.y + 1.0,
+        z: rock.z,
+        color: '#D6D3D1',
+        secondaryColor: '#F59E0B',
+        count: 16,
+        speed: 6.2,
+        upwardBias: 3.5,
+      });
+      if (rock.hitsRemaining <= 0) {
+        rock.broken = true;
+        if (rock.mesh) rock.mesh.visible = false;
+        if (rock.collider) rock.collider.disabled = true;
+        engine.addDna(25);
+        engine.spawnFloatingText(
+          rock.x,
+          rock.y + 2.2,
+          rock.z,
+          'PHÁ ĐÁ KHO BÁU! +25 DNA',
+          'dna',
+        );
+        engine.emitToast(
+          'Phát hiện kho báu bí mật!',
+          'Đập vỡ đá chắn mở đường và nhận +25 DNA!',
+          'reward',
+        );
+        engine.coop.broadcastEvent({ kind: 'rock_break', rockIndex: rock.index });
+        engine.pushHudSnapshot();
+      } else {
+        engine.spawnFloatingText(rock.x, rock.y + 1.8, rock.z, 'NỨT ĐÁ!', 'crit');
+      }
+    }
+  }
+
+  const trees = engine.world.bananaTreeNodes ?? [];
+  for (let i = 0; i < trees.length; i++) {
+    const tree = trees[i];
+    if (!tree.hasFruit) continue;
+    if (Math.hypot(tree.x - cx, tree.z - cz) < radius + 1.4) {
+      if (shakeBananaTree(engine, tree)) {
+        hit = true;
+      }
+    }
+  }
+  return hit;
+}
+
 export function spawnPrimalShrines(this: DinoSimEngine): void {
+    const spots = getActiveIslandLayout().shrineSpots;
     const configs: Array<{
       id: string;
       type: PrimalShrineType;
       x: number;
       z: number;
     }> = [
-      { id: 'shrine_valley_conduit', type: 'conduit', x: 14, z: 16 },
-      { id: 'shrine_lagoon_frenzy', type: 'frenzy', x: -16, z: 22 },
-      { id: 'shrine_bluffs_protection', type: 'protection', x: -34, z: -18 },
-      { id: 'shrine_ridge_conduit', type: 'conduit', x: 36, z: -26 },
+      { id: 'shrine_valley_conduit', type: 'conduit', x: spots[0]?.[0] ?? 44, z: spots[0]?.[1] ?? 40 },
+      { id: 'shrine_lagoon_frenzy', type: 'frenzy', x: spots[1]?.[0] ?? -34, z: spots[1]?.[1] ?? 48 },
+      { id: 'shrine_bluffs_protection', type: 'protection', x: spots[2]?.[0] ?? -76, z: spots[2]?.[1] ?? -38 },
+      { id: 'shrine_ridge_conduit', type: 'conduit', x: spots[3]?.[0] ?? 74, z: spots[3]?.[1] ?? -52 },
     ];
 
     const shadows = this.core.getShadowsEnabled();
@@ -621,7 +773,8 @@ export function getDamageMultiplier(this: DinoSimEngine): number {
     const vigorMult = this.vigorTimer > 0 ? 1.15 : 1.0;
     const gloryMult =
       this.nephalemGloryStacks > 0 ? 1 + this.nephalemGloryStacks * 0.14 : 1.0;
-    return stage.damageMultiplier * frenzyMult * fangMult * vigorMult * gloryMult;
+    const sharpenMult = this.sharpenBuffTimer > 0 ? 1.25 : 1.0;
+    return stage.damageMultiplier * frenzyMult * fangMult * vigorMult * gloryMult * sharpenMult;
   }
 
 export function applyDamageToTarget(
@@ -867,6 +1020,7 @@ export function applyDamageToTarget(
    */
 export function triggerAttack(this: DinoSimEngine, override?: SkillCastOverride): void {
     if (this.mode !== 'playing' || this.attackCooldown > 0) return;
+    if (this.isSleeping) this.isSleeping = false;
     this.audio.unlock();
     applySkillAimFacing(this, override, 12);
     const spec = SPECIES_CATALOG[this.species];
@@ -1031,6 +1185,15 @@ export function triggerAttack(this: DinoSimEngine, override?: SkillCastOverride)
     );
     if (hitProps > 0) hitSomething = true;
 
+    const hitSpecial = hitNearbyInteractiveProps(
+      this,
+      this.px + fx * (1.8 * stage.scaleFactor),
+      this.pz + fz * (1.8 * stage.scaleFactor),
+      reach * 0.95,
+      this.comboStep === 3 ? 2 : 1,
+    );
+    if (hitSpecial) hitSomething = true;
+
     if (this.inWater) {
       this.world.addWaterRipple(
         this.px + fx * 1.6,
@@ -1049,6 +1212,7 @@ export function triggerAttack(this: DinoSimEngine, override?: SkillCastOverride)
    */
 export function triggerHeavySkill(this: DinoSimEngine, override?: SkillCastOverride): void {
     if (this.mode !== 'playing' || this.heavyCooldown > 0) return;
+    if (this.isSleeping) this.isSleeping = false;
     const spec = SPECIES_CATALOG[this.species];
     const cost = Math.round(spec.combatKit.heavyFuryCost * this.getFuryCostMult());
     if (this.fury < cost) {
@@ -1203,6 +1367,7 @@ export function resolveHeavySkillImpact(this: DinoSimEngine): void {
       true,
       (evt) => this.handlePropImpact(evt),
     );
+    hitNearbyInteractiveProps(this, impactX, impactZ, aoeRadius * 1.15, 3);
     if (this.inWater || impactY < WATER_LEVEL + 0.6) {
       this.world.addWaterRipple(impactX, impactZ, 0.38, 15);
     }
@@ -1214,6 +1379,7 @@ export function resolveHeavySkillImpact(this: DinoSimEngine): void {
    */
 export function triggerTailWhip(this: DinoSimEngine, override?: SkillCastOverride): void {
     if (this.mode !== 'playing' || this.whirlCooldown > 0) return;
+    if (this.isSleeping) this.isSleeping = false;
     const spec = SPECIES_CATALOG[this.species];
     const cost = Math.round(spec.combatKit.whirlFuryCost * this.getFuryCostMult());
     if (this.fury < cost) {
@@ -1323,6 +1489,7 @@ export function triggerTailWhip(this: DinoSimEngine, override?: SkillCastOverrid
       true,
       (evt) => this.handlePropImpact(evt),
     );
+    hitNearbyInteractiveProps(this, this.px, this.pz, radius * 1.15, 2);
     if (this.inWater) {
       this.world.addWaterRipple(this.px, this.pz, 0.34, 14);
     }
@@ -1334,6 +1501,7 @@ export function triggerTailWhip(this: DinoSimEngine, override?: SkillCastOverrid
    */
 export function triggerRoar(this: DinoSimEngine, override?: SkillCastOverride): void {
     if (this.mode !== 'playing' || this.roarCooldown > 0) return;
+    if (this.isSleeping) this.isSleeping = false;
     this.audio.unlock();
     applySkillAimFacing(this, override, 14);
     const spec = SPECIES_CATALOG[this.species];
@@ -1379,6 +1547,7 @@ export function triggerRoar(this: DinoSimEngine, override?: SkillCastOverride): 
     );
 
     this.audio.playRoar(spec.roarPitchHz, this.growth / 100);
+    this.coop.broadcastEvent({ kind: 'roar' });
 
     this.aiDinos.forEach((d) => {
       if (d.state === 'dying') return;
@@ -1417,7 +1586,7 @@ export function triggerRoar(this: DinoSimEngine, override?: SkillCastOverride): 
       this.px - RIDGE_CENTER.x,
       this.pz - RIDGE_CENTER.z,
     );
-    if (ridgeDist < 28 && this.py > 5.5) {
+    if (ridgeDist < 54 && this.py > 7.5) {
       this.advanceQuest('roar_ridge', 1);
     }
     this.pushHudSnapshot();
@@ -1428,6 +1597,7 @@ export function triggerRoar(this: DinoSimEngine, override?: SkillCastOverride): 
    */
 export function triggerDash(this: DinoSimEngine, override?: SkillCastOverride): void {
     if (this.mode !== 'playing' || this.dashCooldown > 0) return;
+    if (this.isSleeping) this.isSleeping = false;
     this.audio.unlock();
     this.clearAutoChase();
     this.dashCooldown = this.getDashMaxCooldown();
@@ -1522,6 +1692,13 @@ export function triggerDash(this: DinoSimEngine, override?: SkillCastOverride): 
       }
     }
 
+    hitNearbyInteractiveProps(
+      this,
+      this.px + this.dashDirX * 1.8,
+      this.pz + this.dashDirZ * 1.8,
+      2.8,
+      2,
+    );
     this.audio.playDash();
     this.pushHudSnapshot();
   }
@@ -2082,6 +2259,125 @@ export function triggerInteract(this: DinoSimEngine): void {
       }
     }
 
+    // 1a. Collect nearby Wild Secret Egg
+    const wildEggs = this.world.wildEggs ?? [];
+    for (let i = 0; i < wildEggs.length; i++) {
+      const egg = wildEggs[i];
+      if (!egg.collected && Math.hypot(egg.x - this.px, egg.z - this.pz) < 4.2) {
+        collectWildEggAt(this, egg);
+        return;
+      }
+    }
+
+    // 1b. Eat nearby Exotic Fruit / Glow Shroom / Radiant Superfruit / Supersteak / Banana
+    if (this.world.exoticFoodNodes) {
+      for (let i = 0; i < this.world.exoticFoodNodes.length; i++) {
+        const fn = this.world.exoticFoodNodes[i];
+        if (!fn.available) continue;
+        if (Math.hypot(fn.x - this.px, fn.z - this.pz) < 4.6) {
+          fn.available = false;
+          fn.regrowTimer = fn.temporary ? 999999 : 38;
+          this.world.updateExoticFoodNode?.(fn);
+          const isSuper = fn.kind === 'superfruit' || fn.kind === 'supersteak';
+          const isBanana = fn.kind === 'banana';
+          const hungerGain = isSuper ? 48 : isBanana ? 24 : 30;
+          const thirstGain = fn.kind === 'melon' ? 24 : isBanana ? 10 : 12;
+          const healGain = isSuper ? 35 : isBanana ? 14 : 18;
+          const growthGain = isSuper ? 12 : isBanana ? 5 : 6.5;
+          const dnaGain = isSuper ? 18 : 8;
+          this.hunger = Math.min(100, this.hunger + hungerGain);
+          this.thirst = Math.min(100, this.thirst + thirstGain);
+          this.health = Math.min(this.maxHealth, this.health + healGain);
+          this.addGrowth(growthGain);
+          this.addDna(dnaGain);
+          this.audio.playFruitChomp();
+          this.advanceQuest('eat', 1);
+          this.vfx.spawnBurst({
+            x: fn.x,
+            y: fn.y + 0.6,
+            z: fn.z,
+            color: isSuper ? '#FDE047' : isBanana ? '#FACC15' : '#4ADE80',
+            count: 12,
+            speed: 4.8,
+          });
+          this.spawnFloatingText(fn.x, fn.y + 2.0, fn.z, `+${hungerGain} ${fn.label.toUpperCase()}`, 'heal');
+          this.emitToast(
+            `Đã ăn ${fn.label}`,
+            `+${hungerGain} No · +${thirstGain} Nước · +${growthGain}% Lớn · +${dnaGain} DNA`,
+            'reward',
+          );
+          this.pushHudSnapshot();
+          return;
+        }
+      }
+    }
+
+    // 1b2. Shake nearby Banana Tree to drop fruit
+    const bananaTrees = this.world.bananaTreeNodes ?? [];
+    for (let i = 0; i < bananaTrees.length; i++) {
+      const tree = bananaTrees[i];
+      if (tree.hasFruit && Math.hypot(tree.x - this.px, tree.z - this.pz) < 4.4) {
+        if (shakeBananaTree(this, tree)) {
+          return;
+        }
+      }
+    }
+
+    // 1c. Mud Bath at Mudpool (Camouflage + Stamina + Cool Down)
+    const mudpools = this.world.landmarks?.mudpools ?? [];
+    for (let i = 0; i < mudpools.length; i++) {
+      const mp = mudpools[i];
+      if (Math.hypot(mp.x - this.px, mp.z - this.pz) < mp.radius + 2.4) {
+        this.mudBathTimer = 25;
+        this.stamina = Math.min(100, this.stamina + 45);
+        this.health = Math.min(this.maxHealth, this.health + 22);
+        this.audio.playMudSplash();
+        this.vfx.spawnBurst({
+          x: this.px,
+          y: this.py + 0.4,
+          z: this.pz,
+          color: '#6B4C35',
+          count: 14,
+          speed: 5.2,
+        });
+        this.spawnFloatingText(this.px, this.py + 2.2, this.pz, 'MUD CAMOUFLAGE!', 'heal');
+        this.emitToast(
+          'Mud Bath',
+          'Camouflage active (25s) · +45 Stamina · +22 Health',
+          'info',
+        );
+        this.pushHudSnapshot();
+        return;
+      }
+    }
+
+    // 1d. Sharpen Claws on Whetstone Rock (+25% Damage Buff)
+    const sharpenRocks = this.world.landmarks?.sharpenRocks ?? [];
+    for (let i = 0; i < sharpenRocks.length; i++) {
+      const sr = sharpenRocks[i];
+      if (Math.hypot(sr.x - this.px, sr.z - this.pz) < 5.0) {
+        this.sharpenBuffTimer = 30;
+        this.attackAnim = 1.0;
+        this.audio.playClawSharpen();
+        this.vfx.spawnBurst({
+          x: sr.x,
+          y: sr.y + 1.0,
+          z: sr.z,
+          color: '#FBBF24',
+          count: 12,
+          speed: 5.0,
+        });
+        this.spawnFloatingText(this.px, this.py + 2.2, this.pz, 'RAZOR CLAWS +25%!', 'crit');
+        this.emitToast(
+          'Claws Sharpened',
+          '+25% Attack Damage for 30 seconds',
+          'reward',
+        );
+        this.pushHudSnapshot();
+        return;
+      }
+    }
+
     if (isNearFreshWater(this.px, this.pz)) {
       this.thirst = Math.min(100, this.thirst + 34);
       this.health = Math.min(this.maxHealth, this.health + 12);
@@ -2246,6 +2542,26 @@ export function triggerContextualAction(this: DinoSimEngine): void {
     const hasShrine = this.shrines.some(
       (s) => s.cooldown <= 0 && Math.hypot(s.x - this.px, s.z - this.pz) < 6.0,
     );
+    const hasWildEgg =
+      this.world.wildEggs?.some(
+        (egg) => !egg.collected && Math.hypot(egg.x - this.px, egg.z - this.pz) < 4.2,
+      ) ?? false;
+    const hasExoticFood =
+      this.world.exoticFoodNodes?.some(
+        (fn) => fn.available && Math.hypot(fn.x - this.px, fn.z - this.pz) < 4.6,
+      ) ?? false;
+    const hasBananaTree =
+      this.world.bananaTreeNodes?.some(
+        (tree) => tree.hasFruit && Math.hypot(tree.x - this.px, tree.z - this.pz) < 4.4,
+      ) ?? false;
+    const nearMudpool =
+      this.world.landmarks?.mudpools.some(
+        (mp) => Math.hypot(mp.x - this.px, mp.z - this.pz) < mp.radius + 2.4,
+      ) ?? false;
+    const nearSharpenRock =
+      this.world.landmarks?.sharpenRocks.some(
+        (sr) => Math.hypot(sr.x - this.px, sr.z - this.pz) < 5.0,
+      ) ?? false;
     const hasMeat = this.meatPickups.some(
       (m) => Math.hypot(m.x - this.px, m.z - this.pz) < 5.2,
     );
@@ -2254,7 +2570,17 @@ export function triggerContextualAction(this: DinoSimEngine): void {
     );
     const nearWater = isNearFreshWater(this.px, this.pz);
 
-    if (hasShrine || hasMeat || hasBerry || nearWater) {
+    if (
+      hasShrine ||
+      hasWildEgg ||
+      hasExoticFood ||
+      hasBananaTree ||
+      nearMudpool ||
+      nearSharpenRock ||
+      hasMeat ||
+      hasBerry ||
+      nearWater
+    ) {
       this.triggerInteract();
       return;
     }

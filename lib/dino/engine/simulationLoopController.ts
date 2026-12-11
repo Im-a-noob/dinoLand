@@ -44,6 +44,7 @@ import {
   FoliageContactActor,
   getBiomeAt,
   getTerrainHeight,
+  getWalkableSurfaceHeight,
   ISLAND_RADIUS,
   isNearFreshWater,
   LAGOON_CENTER,
@@ -402,6 +403,21 @@ export function runFrustumAndLodCullPass(this: DinoSimEngine, elapsed: number, f
       }
 
       if (!this.physicsIk.paused || this.mode !== 'playing') {
+        const distToPlayer = Math.hypot(d.x - this.px, d.z - this.pz);
+        const isAiAirOrAqua =
+          spec.domain === 'aquatic' ||
+          Boolean(d.body.isFlying) ||
+          d.inWater ||
+          !d.body.grounded;
+        const aiIkFade =
+          d.state !== 'dying' && distToPlayer < 42
+            ? THREE.MathUtils.clamp((44 - distToPlayer) / 6, 0, 1)
+            : 0;
+        const aiIkWeight =
+          this.physicsIk.ikEnabled && !isAiAirOrAqua
+            ? this.physicsIk.footIkWeight * aiIkFade
+            : 0;
+
         animateDinosaurRig(d.rig, {
           time: elapsed + d.animOffset,
           speedRatio: d.speed / Math.max(1, spec.baseSpeed),
@@ -416,11 +432,11 @@ export function runFrustumAndLodCullPass(this: DinoSimEngine, elapsed: number, f
           inWater: d.inWater,
           isFlying: Boolean(d.body.isFlying),
           verticalSpeed: d.body.vy,
+          ikLocomotionWeight: aiIkWeight,
         });
 
         // Procedural IK post-pass for visible nearby alive AI dinosaurs
         if (d.state !== 'dying') {
-          const distToPlayer = Math.hypot(d.x - this.px, d.z - this.pz);
           if (distToPlayer < 42) {
             const lookAtPlayer =
               this.mode === 'playing' &&
@@ -439,6 +455,7 @@ export function runFrustumAndLodCullPass(this: DinoSimEngine, elapsed: number, f
               vx: d.body.vx,
               vy: d.body.vy,
               vz: d.body.vz,
+              brakingIntensity: d.body.brakingIntensity ?? 0,
               grounded: d.body.grounded,
               submergedRatio: d.body.submergedRatio,
               airborneAnim: !d.body.grounded,
@@ -457,6 +474,7 @@ export function runFrustumAndLodCullPass(this: DinoSimEngine, elapsed: number, f
               hitReactStrength: d.hitReactAnim,
               config: this.physicsIk,
             });
+            d.ik.footContacts.length = 0;
           }
         }
       }
@@ -485,6 +503,32 @@ export function runFrustumAndLodCullPass(this: DinoSimEngine, elapsed: number, f
   }
 
 export function updateSimulation(this: DinoSimEngine, dt: number, elapsed: number): void {
+    // Advance Day/Night cycle (full cycle ~240s) & natural clear/rain weather
+    if (!this.dayNightPaused) {
+      this.timeOfDay = (this.timeOfDay + dt / 240) % 1;
+    }
+    this.weatherTimer -= dt;
+    if (this.weatherTimer <= 0) {
+      this.weather = this.weather === 'rain' ? 'clear' : 'rain';
+      this.weatherTimer =
+        this.weather === 'rain' ? 45 + Math.random() * 20 : 95 + Math.random() * 40;
+    }
+    const targetRain = this.weather === 'rain' ? 1 : 0;
+    this.rainIntensity = THREE.MathUtils.damp(this.rainIntensity, targetRain, 0.9, dt);
+
+    const wf = this.world.landmarks?.waterfall;
+    const wfDist = wf
+      ? Math.hypot(this.px - wf.bottomX, this.pz - wf.bottomZ)
+      : 999;
+    const waterfallProx = THREE.MathUtils.clamp(1 - (wfDist - 6) / 30, 0, 1);
+    const isNight = this.timeOfDay < 0.21 || this.timeOfDay > 0.79;
+    this.audio.updateAmbience(dt, {
+      isNight,
+      rainIntensity: this.rainIntensity,
+      waterfallProx,
+      active: this.mode === 'playing' || this.mode === 'hatching',
+    });
+
     this.world.updateWater(elapsed, dt);
     this.vfx.update(dt);
     this.lightningPool.update(dt);
@@ -493,6 +537,27 @@ export function updateSimulation(this: DinoSimEngine, dt: number, elapsed: numbe
     this.updateEliteHazards(dt, elapsed);
     this.updateCursorVisuals(dt, elapsed);
 
+    const coopSpec = SPECIES_CATALOG[this.species];
+    this.coop.update(dt, elapsed, {
+      name: '',
+      species: this.species,
+      skinId: this.skinId,
+      growth: this.growth,
+      x: this.px,
+      y: this.py,
+      z: this.pz,
+      heading: this.pHeading,
+      speedRatio: this.pSpeed / Math.max(1, coopSpec.baseSpeed),
+      inWater: this.inWater,
+      isFlying: this.isFlying && coopSpec.domain === 'sky',
+      isSleeping: this.isSleeping,
+      attackAnim: this.attackAnim,
+      roarAnim: this.roarAnim,
+      dashAnim: this.dashAnim,
+      seed: this.world.config?.seed ?? 133742,
+      preset: this.world.config?.preset ?? 'classic',
+    });
+
     for (let i = 0; i < this.world.berryNodes.length; i++) {
       const node = this.world.berryNodes[i];
       if (!node.available) {
@@ -500,6 +565,26 @@ export function updateSimulation(this: DinoSimEngine, dt: number, elapsed: numbe
         if (node.regrowTimer <= 0) {
           node.available = true;
           this.world.updateBerryInstance(node);
+        }
+      }
+    }
+
+    if (this.world.exoticFoodNodes) {
+      for (let i = this.world.exoticFoodNodes.length - 1; i >= 0; i--) {
+        const fn = this.world.exoticFoodNodes[i];
+        if (!fn.available) {
+          if (fn.temporary) {
+            if (fn.mesh) {
+              this.world.group.remove(fn.mesh);
+            }
+            this.world.exoticFoodNodes.splice(i, 1);
+            continue;
+          }
+          fn.regrowTimer -= dt;
+          if (fn.regrowTimer <= 0) {
+            fn.available = true;
+            this.world.updateExoticFoodNode?.(fn);
+          }
         }
       }
     }
@@ -624,7 +709,7 @@ export function updateSimulation(this: DinoSimEngine, dt: number, elapsed: numbe
         this.isGrounded = this.playerBody.grounded;
         this.inWater =
           this.playerBody.submergedRatio > 0.22 ||
-          getTerrainHeight(this.px, this.pz) < WATER_LEVEL - 0.35;
+          getWalkableSurfaceHeight(this.px, this.pz) < WATER_LEVEL - 0.35;
         this.pSpeed = Math.hypot(this.playerBody.vx, this.playerBody.vz);
         this.playerRig.root.position.set(this.px, this.py, this.pz);
         this.playerRig.contactShadow.visible = !this.inWater;
@@ -665,6 +750,7 @@ export function updateSimulation(this: DinoSimEngine, dt: number, elapsed: numbe
       this.core.camera.position.z,
       elapsed,
       dt,
+      { timeOfDay: this.timeOfDay, rainIntensity: this.rainIntensity },
     );
   }
 
@@ -775,6 +861,7 @@ export function applyPlayerIkPass(this: DinoSimEngine, dt: number): void {
       vy: this.playerBody.vy,
       vz: this.playerBody.vz,
       animSpeedRatio,
+      brakingIntensity: this.playerBody.brakingIntensity ?? 0,
       grounded: this.playerBody.grounded,
       submergedRatio: this.playerBody.submergedRatio,
       airborneAnim,
@@ -788,6 +875,63 @@ export function applyPlayerIkPass(this: DinoSimEngine, dt: number): void {
       hitReactStrength: this.playerHitReactAnim,
       config: this.physicsIk,
     });
+
+    if (this.isSleeping && this.mode === 'playing') {
+      const breath = Math.sin(this.simTimeSec * 1.6);
+      this.playerRig.root.position.y = this.py - 0.34 * visualScale;
+      const bones = this.playerRig.bones;
+      if (bones) {
+        bones.chest.rotation.x += 0.14 + breath * 0.02;
+        bones.neck.rotation.x += 0.38;
+        bones.head.rotation.x += 0.32 + breath * 0.03;
+        bones.head.rotation.y += 0.42;
+        bones.tailBase.rotation.y += 0.45;
+        bones.tailMid.rotation.y += 0.38;
+      }
+    }
+
+    if (this.playerIk.footContacts.length > 0) {
+      if (this.mode === 'playing') {
+        const stage = getLifeStageForGrowth(this.growth);
+        for (let i = 0; i < this.playerIk.footContacts.length; i++) {
+          const c = this.playerIk.footContacts[i];
+          const footInWater = c.y < WATER_LEVEL - 0.05;
+          const stepIntensity = THREE.MathUtils.clamp(
+            0.45 + c.impactIntensity * 0.08,
+            0.45,
+            1.05,
+          );
+          this.audio.playFootstep(stage.scaleFactor * stepIntensity, footInWater);
+          if (footInWater) {
+            this.world.addWaterRipple(c.x, c.z, 0.14, 7.2);
+            this.vfx.spawnBurst({
+              x: c.x,
+              y: WATER_LEVEL + 0.12,
+              z: c.z,
+              color: '#38BDF8',
+              secondaryColor: '#E0F2FE',
+              count: 5,
+              speed: 3.0,
+              upwardBias: 3.2,
+              size: 0.65,
+            });
+          } else if (c.impactIntensity > 2.2) {
+            this.vfx.spawnBurst({
+              x: c.x,
+              y: c.y + 0.06,
+              z: c.z,
+              color: '#A69274',
+              secondaryColor: '#7C6A54',
+              count: 3,
+              speed: 1.4,
+              upwardBias: 1.0,
+              size: 0.42,
+            });
+          }
+        }
+      }
+      this.playerIk.footContacts.length = 0;
+    }
   }
 
 export function animatePrototypePreview(this: DinoSimEngine, dt: number, elapsed: number): void {
@@ -821,6 +965,8 @@ export function animatePrototypePreview(this: DinoSimEngine, dt: number, elapsed
     }
 
     const spec = SPECIES_CATALOG[this.species];
+    const isPrototypeGroundedIk =
+      this.physicsIk.ikEnabled && spec.domain === 'land' && mode !== 'leap';
     animateDinosaurRig(this.playerRig, {
       time: elapsed,
       speedRatio,
@@ -835,6 +981,7 @@ export function animatePrototypePreview(this: DinoSimEngine, dt: number, elapsed
       isFlying: spec.domain === 'sky' && mode !== 'idle',
       verticalSpeed: mode === 'leap' ? 4.5 : mode === 'heavy' ? -4.5 : 0,
       muscleSimIntensity: this.smartMaterial.muscleSimIntensity,
+      ikLocomotionWeight: isPrototypeGroundedIk ? this.physicsIk.footIkWeight : 0,
     });
   }
 
@@ -855,31 +1002,14 @@ export function updateMenuShowcase(this: DinoSimEngine, dt: number, elapsed: num
 
 export function updateHatchSequence(this: DinoSimEngine, dt: number, elapsed: number): void {
     this.hatchTimer += dt;
-    const wobbleAmp = 0.08 + this.hatchTimer * 0.16;
-    this.introEgg.rotation.z = Math.sin(elapsed * 22) * wobbleAmp;
-    this.introEgg.rotation.x = Math.cos(elapsed * 18) * wobbleAmp * 0.6;
-
-    if (this.hatchTimer >= 1.45) {
-      this.introEgg.visible = false;
-      this.playerRig.root.visible = true;
-      this.mode = 'playing';
-      this.triggerRoar();
-      const spec = SPECIES_CATALOG[this.species];
-      const domainHint =
-        spec.domain === 'sky'
-          ? '[Space] Takeoff / Ascend · [X] Dive / Land · Q/W/E/R Skills'
-          : spec.domain === 'aquatic'
-            ? '[X] Submerge Deep · [Space] Surface Breach · Q/W/E/R Skills'
-            : this.desktopControlScheme === 'moba_qwer'
-              ? 'Right-Click Move · Q/W/E/R Skills · D/F Spells · Tap/Drag on Mobile'
-              : 'WASD Move · 1/2/3/4 Skills · Space Dash · Q Heal';
-      this.emitToast(
-        `Awakened as ${spec.name}`,
-        domainHint,
-        'reward',
-      );
-      this.pushHudSnapshot();
-    }
+    this.hatchBounce = Math.max(0, this.hatchBounce - dt * 3.8);
+    const crackRatio = this.hatchTaps / Math.max(1, this.hatchTapsRequired);
+    const wobbleAmp = 0.05 + crackRatio * 0.14 + this.hatchBounce * 0.26;
+    this.introEgg.rotation.z = Math.sin(elapsed * (6 + crackRatio * 14)) * wobbleAmp;
+    this.introEgg.rotation.x = Math.cos(elapsed * (5 + crackRatio * 11)) * wobbleAmp * 0.6;
+    const bounceScaleY = 1 - this.hatchBounce * 0.16;
+    const bounceScaleXZ = 1 + this.hatchBounce * 0.12;
+    this.introEgg.scale.set(bounceScaleXZ, bounceScaleY, bounceScaleXZ);
   }
 
 export function updatePlayerPlaying(this: DinoSimEngine, dt: number, elapsed: number): void {
@@ -904,6 +1034,44 @@ export function updatePlayerPlaying(this: DinoSimEngine, dt: number, elapsed: nu
     this.gloryProcCd = Math.max(0, this.gloryProcCd - dt);
     this.combatTurnLockTimer = Math.max(0, this.combatTurnLockTimer - dt);
     this.chilledTimer = Math.max(0, this.chilledTimer - dt);
+    this.flowerSpeedTimer = Math.max(0, this.flowerSpeedTimer - dt);
+    this.bounceCooldown = Math.max(0, this.bounceCooldown - dt);
+
+    if (this.sniffTimer > 0) {
+      this.sniffTimer = Math.max(0, this.sniffTimer - dt);
+      this.sniffPulseAccum -= dt;
+      if (this.sniffPulseAccum <= 0 && this.sniffTargetPos) {
+        this.sniffPulseAccum = 0.28;
+        const tdx = this.sniffTargetPos.x - this.px;
+        const tdz = this.sniffTargetPos.z - this.pz;
+        const dist = Math.hypot(tdx, tdz);
+        if (dist > 2.2) {
+          const steps = 3;
+          const span = Math.min(dist, 12.5);
+          for (let s = 1; s <= steps; s++) {
+            const frac = (s / steps) * (span / dist);
+            const sx = this.px + tdx * frac;
+            const sz = this.pz + tdz * frac;
+            const sy = Math.max(getTerrainHeight(sx, sz), WATER_LEVEL) + 0.75 + s * 0.14;
+            this.vfx.spawnBurst({
+              x: sx,
+              y: sy,
+              z: sz,
+              color: '#FDE047',
+              secondaryColor: '#34D399',
+              count: 3,
+              speed: 0.9,
+              upwardBias: 1.4,
+              size: 0.75,
+              duration: 0.65,
+            });
+          }
+        }
+      }
+      if (this.sniffTimer <= 0) {
+        this.sniffTargetPos = null;
+      }
+    }
 
     if (this.nephalemGloryTimer > 0) {
       this.nephalemGloryTimer = Math.max(0, this.nephalemGloryTimer - dt);
@@ -945,9 +1113,9 @@ export function updatePlayerPlaying(this: DinoSimEngine, dt: number, elapsed: nu
     if (this.vigorTimer > 0) {
       this.vigorTimer = Math.max(0, this.vigorTimer - dt);
     }
-    if (this.qinggongAirTimer > 0) {
-      this.qinggongAirTimer = Math.max(0, this.qinggongAirTimer - dt);
-    }
+    this.qinggongAirTimer = Math.max(0, this.qinggongAirTimer - dt);
+    this.mudBathTimer = Math.max(0, this.mudBathTimer - dt);
+    this.sharpenBuffTimer = Math.max(0, this.sharpenBuffTimer - dt);
 
     // Rotate 3D Ironhide Aegis shield halo around player
     this.aegisMesh.visible = this.aegisTimer > 0;
@@ -1061,6 +1229,19 @@ export function updatePlayerPlaying(this: DinoSimEngine, dt: number, elapsed: nu
 
     const inputLen = Math.hypot(inputX, inputZ);
     const wantsMove = inputLen > 0.05;
+    if (
+      this.isSleeping &&
+      (wantsMove ||
+        this.dashAnim > 0.08 ||
+        this.attackAnim > 0.08 ||
+        this.heavyAnim > 0.08 ||
+        this.whirlAnim > 0.08 ||
+        this.roarAnim > 0.08 ||
+        this.isRightPointerDown)
+    ) {
+      this.isSleeping = false;
+      this.pushHudSnapshot();
+    }
     if (wantsMove) {
       this.clearAutoChase();
     } else if (
@@ -1085,7 +1266,7 @@ export function updatePlayerPlaying(this: DinoSimEngine, dt: number, elapsed: nu
       this.stamina > 4 &&
       wantsMove;
 
-    const groundH = getTerrainHeight(this.px, this.pz);
+    const groundH = getWalkableSurfaceHeight(this.px, this.pz);
     this.inWater =
       !this.isFlying &&
       (groundH < WATER_LEVEL - 0.35 || this.playerBody.submergedRatio > 0.22);
@@ -1235,6 +1416,9 @@ export function updatePlayerPlaying(this: DinoSimEngine, dt: number, elapsed: nu
     if (this.chilledTimer > 0) {
       speedBuffMult *= 0.65;
     }
+    if (this.flowerSpeedTimer > 0) {
+      speedBuffMult *= 1.3;
+    }
 
     let maxMoveSpeed = spec.baseSpeed * stageSpeedBoost * speedBuffMult;
     if (wantsSprint) {
@@ -1322,23 +1506,32 @@ export function updatePlayerPlaying(this: DinoSimEngine, dt: number, elapsed: nu
       this.pSpeed = locoStep.horizontalSpeed;
       hasSteer = locoStep.hasActiveSteering;
 
-      this.stepAccum += locoStep.stepDistanceDelta;
-      if (this.stepAccum > 3.6 && (this.isGrounded || this.inWater)) {
-        this.stepAccum = 0;
-        this.audio.playFootstep(stage.scaleFactor * 0.7, this.inWater);
-        if (this.inWater) {
-          this.world.addWaterRipple(this.px, this.pz, 0.16, 8.2);
-          this.vfx.spawnBurst({
-            x: this.px,
-            y: WATER_LEVEL + 0.15,
-            z: this.pz,
-            color: '#38BDF8',
-            secondaryColor: '#E0F2FE',
-            count: 6,
-            speed: 3.4,
-            upwardBias: 3.6,
-            size: 0.75,
-          });
+      const useIkFootContacts =
+        this.physicsIk.ikEnabled &&
+        this.physicsIk.footIkWeight >= 0.15 &&
+        !this.inWater &&
+        !this.isFlying &&
+        spec.domain !== 'aquatic' &&
+        this.isGrounded;
+      if (!useIkFootContacts) {
+        this.stepAccum += locoStep.stepDistanceDelta;
+        if (this.stepAccum > 3.6 && (this.isGrounded || this.inWater)) {
+          this.stepAccum = 0;
+          this.audio.playFootstep(stage.scaleFactor * 0.7, this.inWater);
+          if (this.inWater) {
+            this.world.addWaterRipple(this.px, this.pz, 0.16, 8.2);
+            this.vfx.spawnBurst({
+              x: this.px,
+              y: WATER_LEVEL + 0.15,
+              z: this.pz,
+              color: '#38BDF8',
+              secondaryColor: '#E0F2FE',
+              count: 6,
+              speed: 3.4,
+              upwardBias: 3.6,
+              size: 0.75,
+            });
+          }
         }
       }
     } else if (
@@ -1427,10 +1620,19 @@ export function updatePlayerPlaying(this: DinoSimEngine, dt: number, elapsed: nu
           this.playerBody.vx = THREE.MathUtils.damp(this.playerBody.vx, dirX * chaseSpeed, 11, dt);
           this.playerBody.vz = THREE.MathUtils.damp(this.playerBody.vz, dirZ * chaseSpeed, 11, dt);
 
-          this.stepAccum += Math.hypot(this.playerBody.vx, this.playerBody.vz) * dt;
-          if (this.stepAccum > 3.5 && this.isGrounded) {
-            this.stepAccum = 0;
-            this.audio.playFootstep(stage.scaleFactor * 0.7, this.inWater);
+          const useIkFootContacts =
+            this.physicsIk.ikEnabled &&
+            this.physicsIk.footIkWeight >= 0.15 &&
+            !this.inWater &&
+            !this.isFlying &&
+            spec.domain !== 'aquatic' &&
+            this.isGrounded;
+          if (!useIkFootContacts) {
+            this.stepAccum += Math.hypot(this.playerBody.vx, this.playerBody.vz) * dt;
+            if (this.stepAccum > 3.5 && this.isGrounded) {
+              this.stepAccum = 0;
+              this.audio.playFootstep(stage.scaleFactor * 0.7, this.inWater);
+            }
           }
         }
       }
@@ -1472,6 +1674,14 @@ export function updatePlayerPlaying(this: DinoSimEngine, dt: number, elapsed: nu
     ) {
       this.animatePrototypePreview(dt, elapsed);
     } else {
+      const playerIkLocoWeight =
+        this.physicsIk.ikEnabled &&
+        spec.domain !== 'aquatic' &&
+        !(this.isFlying && spec.domain === 'sky') &&
+        this.isGrounded &&
+        !this.inWater
+          ? this.physicsIk.footIkWeight
+          : 0;
       animateDinosaurRig(this.playerRig, {
         time: elapsed,
         speedRatio: this.pSpeed / Math.max(1, spec.baseSpeed),
@@ -1492,18 +1702,210 @@ export function updatePlayerPlaying(this: DinoSimEngine, dt: number, elapsed: nu
         isFlying: this.isFlying && spec.domain === 'sky',
         verticalSpeed: this.playerBody.vy,
         muscleSimIntensity: this.smartMaterial.muscleSimIntensity,
+        ikLocomotionWeight: playerIkLocoWeight,
       });
     }
 
-    const burnMult = wantsSprint ? 1.4 : 1.0;
+    // Kid-Friendly Island Toys & Collectibles (Bounce Mushrooms, Flower Gates, Wild Eggs, Banana Trees)
+    if (this.world.bounceMushrooms && this.bounceCooldown <= 0) {
+      for (let i = 0; i < this.world.bounceMushrooms.length; i++) {
+        const bm = this.world.bounceMushrooms[i];
+        if (
+          Math.hypot(bm.x - this.px, bm.z - this.pz) < bm.radius + 0.75 &&
+          Math.abs(this.py - bm.y) < 2.2
+        ) {
+          this.playerBody.vy = 17.5;
+          this.playerBody.grounded = false;
+          this.isGrounded = false;
+          bm.bounceAnim = 1.0;
+          this.bounceCooldown = 0.65;
+          this.audio.playBounceBoing();
+          this.vfx.spawnBurst({
+            x: bm.x,
+            y: bm.y + 0.85,
+            z: bm.z,
+            color: '#F472B6',
+            secondaryColor: '#FDE047',
+            count: 14,
+            speed: 5.5,
+            upwardBias: 4.5,
+          });
+          this.spawnFloatingText(bm.x, bm.y + 2.2, bm.z, 'BOING!!', 'crit');
+          break;
+        }
+      }
+    }
+
+    if (this.world.flowerGates) {
+      for (let i = 0; i < this.world.flowerGates.length; i++) {
+        const fg = this.world.flowerGates[i];
+        if (fg.cooldown > 0) {
+          fg.cooldown = Math.max(0, fg.cooldown - dt);
+        } else if (
+          Math.hypot(fg.x - this.px, fg.z - this.pz) < 3.0 * fg.scale &&
+          Math.abs(this.py - fg.y) < 3.6
+        ) {
+          fg.cooldown = 16;
+          this.flowerSpeedTimer = 10;
+          this.addDna(15);
+          this.stamina = Math.min(100, this.stamina + 35);
+          this.audio.playFlowerGateChime();
+          this.vfx.spawnBurst({
+            x: fg.x,
+            y: fg.y + 1.4,
+            z: fg.z,
+            color: '#F472B6',
+            secondaryColor: '#34D399',
+            count: 16,
+            speed: 5.2,
+            upwardBias: 4.2,
+          });
+          this.spawnFloatingText(
+            fg.x,
+            fg.y + 2.4,
+            fg.z,
+            '+15 DNA · TĂNG TỐC!',
+            'dna',
+          );
+          this.emitToast(
+            'Cổng Hoa Thần Kỳ',
+            'Chạy nhanh +30% trong 10 giây · +15 DNA!',
+            'reward',
+          );
+          this.pushHudSnapshot();
+        }
+      }
+    }
+
+    if (this.world.wildEggs) {
+      for (let i = 0; i < this.world.wildEggs.length; i++) {
+        const egg = this.world.wildEggs[i];
+        if (egg.collected) continue;
+        if (Math.hypot(egg.x - this.px, egg.z - this.pz) < 2.6) {
+          egg.collected = true;
+          if (egg.mesh) egg.mesh.visible = false;
+          this.collectedWildEggs = this.world.wildEggs.filter((e) => e.collected).length;
+          const totalEggs = this.world.wildEggs.length;
+          this.addDna(30);
+          this.addGrowth(8);
+          this.health = Math.min(this.maxHealth, this.health + 25);
+          this.audio.playWildEggFound();
+          this.vfx.spawnBurst({
+            x: egg.x,
+            y: egg.y + 0.8,
+            z: egg.z,
+            color: '#FDE047',
+            secondaryColor: '#A855F7',
+            count: 20,
+            speed: 6.4,
+            upwardBias: 4.8,
+          });
+          this.spawnFloatingText(
+            egg.x,
+            egg.y + 2.2,
+            egg.z,
+            `TRỨNG BÍ MẬT ${this.collectedWildEggs}/${totalEggs}!`,
+            'dna',
+          );
+          if (this.collectedWildEggs >= totalEggs) {
+            this.addDna(50);
+            this.emitToast(
+              `Sưu tập đủ ${totalEggs}/${totalEggs} Trứng Bí Mật!`,
+              'Thưởng lớn +80 DNA · +8% Trưởng thành!',
+              'reward',
+            );
+          } else {
+            this.emitToast(
+              `Tìm thấy Trứng Bí Mật (${this.collectedWildEggs}/${totalEggs})`,
+              '+30 DNA · +8% Trưởng thành · +25 Máu',
+              'reward',
+            );
+          }
+          if (
+            this.sniffTargetPos &&
+            Math.hypot(this.sniffTargetPos.x - egg.x, this.sniffTargetPos.z - egg.z) < 3.0
+          ) {
+            this.sniffTargetPos = null;
+            this.sniffTimer = 0;
+          }
+          this.coop.broadcastEvent({ kind: 'egg_found', eggIndex: egg.index });
+          this.pushHudSnapshot();
+        }
+      }
+    }
+
+    if (this.world.bananaTreeNodes) {
+      for (let i = 0; i < this.world.bananaTreeNodes.length; i++) {
+        const tree = this.world.bananaTreeNodes[i];
+        if (!tree.hasFruit) {
+          tree.regrowTimer -= dt;
+          if (tree.regrowTimer <= 0) {
+            tree.hasFruit = true;
+            if (tree.fruitMesh) tree.fruitMesh.visible = true;
+          }
+        } else if (
+          ((wantsSprint && this.pSpeed > 3.5) || this.dashAnim > 0.1) &&
+          Math.hypot(tree.x - this.px, tree.z - this.pz) < 2.8
+        ) {
+          tree.hasFruit = false;
+          tree.regrowTimer = 35;
+          tree.shakeTimer = 1.0;
+          if (tree.fruitMesh) tree.fruitMesh.visible = false;
+          const dropAng = Math.atan2(this.pz - tree.z, this.px - tree.x) + 0.5;
+          const bx = tree.x + Math.cos(dropAng) * 2.2;
+          const bz = tree.z + Math.sin(dropAng) * 2.2;
+          const by = Math.max(WATER_LEVEL + 0.15, getTerrainHeight(bx, bz) + 0.15);
+          this.world.spawnDroppedBanana?.(bx, by, bz);
+          this.audio.playTreeShake();
+          this.vfx.spawnBurst({
+            x: tree.x,
+            y: tree.y + 3.2,
+            z: tree.z,
+            color: '#FACC15',
+            secondaryColor: '#4ADE80',
+            count: 14,
+            speed: 4.8,
+            upwardBias: 3.0,
+          });
+          this.spawnFloatingText(tree.x, tree.y + 2.6, tree.z, 'CHUỐI RƠI!', 'heal');
+          this.coop.broadcastEvent({ kind: 'tree_shake', treeIndex: tree.index });
+        }
+      }
+    }
+
+    if (this.isSleeping) {
+      this.playerBody.vx = THREE.MathUtils.damp(this.playerBody.vx, 0, 14, dt);
+      this.playerBody.vz = THREE.MathUtils.damp(this.playerBody.vz, 0, 14, dt);
+      this.health = Math.min(this.maxHealth, this.health + dt * 7.5);
+      this.stamina = Math.min(100, this.stamina + dt * 12);
+      this.sleepZzzAccum += dt;
+      if (this.sleepZzzAccum >= 1.35) {
+        this.sleepZzzAccum = 0;
+        this.spawnFloatingText(this.px, this.py + 2.0, this.pz, 'Zzz...', 'heal');
+      }
+    }
+
+    const burnMult = this.isSleeping ? 0.35 : wantsSprint ? 1.4 : 1.0;
     this.hunger = Math.max(0, this.hunger - dt * 0.48 * burnMult);
     this.thirst = Math.max(0, this.thirst - dt * 0.58 * burnMult);
+
+    if (this.peacefulMode) {
+      this.hunger = Math.max(20, this.hunger);
+      this.thirst = Math.max(20, this.thirst);
+    }
 
     if (this.hunger > 35 && this.thirst > 35) {
       this.health = Math.min(this.maxHealth, this.health + dt * 1.6);
       this.addGrowth(dt * 0.34);
-    } else if (this.hunger <= 0 || this.thirst <= 0) {
+    } else if ((this.hunger <= 0 || this.thirst <= 0) && !this.peacefulMode) {
       this.health = Math.max(0, this.health - dt * 4.0);
+    }
+
+    if (this.peacefulMode) {
+      const floorHealth = Math.min(this.maxHealth, Math.max(20, this.maxHealth * 0.25));
+      if (this.health < floorHealth) {
+        this.health = floorHealth;
+      }
     }
 
     const targetFov = this.dashAnim > 0.1 ? 66 : wantsSprint ? 62 : 56;

@@ -12,7 +12,7 @@ import type { CacheTelemetrySnapshot } from '../types';
 const DB_NAME = 'dino_sim_asset_cache_v1';
 const STORE_NAME = 'textures';
 const DB_VERSION = 1;
-export const TEXTURE_CACHE_SCHEMA_VERSION = 2;
+export const TEXTURE_CACHE_SCHEMA_VERSION = 4;
 
 const SOFT_BUDGET_BYTES = 48 * 1024 * 1024; // 48 MB soft cap
 const TRIM_TARGET_BYTES = 36 * 1024 * 1024; // Trim down to 36 MB when exceeded

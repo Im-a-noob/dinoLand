@@ -1,0 +1,127 @@
+# Titanosaurus — Apatosaurus/Quaternius-Calibrated Sculpted Sauropod (World Meters)
+# Reference: Quaternius Apatosaurus.obj silhouette (long sweeping whip-tail, deep shoulders, arched neck)
+
+hs = 1.0
+sn = 1.0
+jd = 1.0
+mb = 1.0
+lb = 1.0
+tl = 1.0
+fs = 1.0
+ct = 1.0
+
+def sqc(t, sq) = cos(t) * (1 + sq * sin(t) * sin(t))
+def sqs(t, sq) = sin(t) * (1 + sq * cos(t) * cos(t))
+def oval(rx, ry, cy=0, n=12, sq=0.18) = [(sqc(i * 2 * pi / n, sq) * rx, cy + sqs(i * 2 * pi / n, sq) * ry) for i in range(n)]
+def egg(rx, ry_top, ry_bot, cy=0, n=14) = [(sqc(i * 2 * pi / n, 0.18) * rx, cy + sqs(i * 2 * pi / n, 0.20) * ((ry_top + ry_bot) * 0.5) + abs(sqs(i * 2 * pi / n, 0.20)) * ((ry_top - ry_bot) * 0.5)) for i in range(n)]
+
+_sn_tip = 3.24 + 0.42 * hs * sn
+_tail_tip = -3.45 * tl
+
+# 1. Long sauropod axial spine matching Apatosaurus.obj silhouette (whip tail dips to ~0.35 then flicks UP to 0.72, deep shoulders, gracefully sweeping S-neck)
+_spine = loft([
+  (_tail_tip, oval(0.060, 0.060, 0.72, 10, 0.12)),
+  (-2.55 * tl, oval(0.115 * mb, 0.125 * mb, 0.36, 12, 0.16)),
+  (-1.60 * tl, oval(0.215 * mb, 0.240 * mb, 0.66, 12, 0.18)),
+  (-0.70, egg(0.370 * mb, 0.380 * mb, 0.440 * mb, 1.18, 14)),
+  (0.00, egg(0.490 * mb, 0.480 * mb, 0.560 * mb, 1.38, 14)),
+  (0.76, egg(0.460 * mb, 0.440 * mb, 0.540 * mb, 1.34, 14)),
+  (1.42, oval(0.270 * mb, 0.300 * mb, 1.32, 12, 0.18)),
+  (2.05, oval(0.205 * hs, 0.230 * hs, 1.62, 12, 0.18)),
+  (2.68, oval(0.175 * hs, 0.190 * hs, 1.96, 12, 0.18)),
+  (3.04, oval(0.190 * hs, 0.205 * hs, 2.16, 12, 0.22)),
+  (3.30 + 0.18 * (sn - 1), oval(0.155 * hs, 0.155 * hs, 2.18, 12, 0.24)),
+  (_sn_tip, oval(0.100 * hs, 0.095 * hs, 2.12, 10, 0.18))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+
+# Subtle dorsal neural ridge hugging exact spinal curve
+_dorsal_ridge = sweep(
+  oval(0.060 * mb, 0.080 * fs, 0, 8, 0.22),
+  [
+    (0, 1.45 * tl, 0.80),
+    (0, 0.65, 1.46),
+    (0, 0.00, 1.76),
+    (0, -0.72, 1.68),
+    (0, -1.35, 1.52),
+    (0, -1.95, 1.74)
+  ],
+  scale_end=0.58
+)
+
+# 2. Towering columnar forelegs with subtle muscular shoulder/elbow contour & padded feet
+_shoulder_L = sphere(0.24 * lb, segs=10) | scale(0.86, 1.24, 1.20) | move(0.32 * lb, -0.82, 1.18)
+_upper_arm_L = sweep(oval(0.165 * lb, 0.185 * lb, 0, 10, 0.18), [(0.32 * lb, -0.82, 1.18), (0.38 * lb, -0.74, 0.62)], scale_end=0.80)
+_forearm_L = sweep(oval(0.140 * lb, 0.150 * lb, 0, 10, 0.18), [(0.38 * lb, -0.74, 0.64), (0.37 * lb, -0.80, 0.14)], scale_end=0.92)
+_ffoot_L = sphere(0.165 * lb, segs=10) | scale(1.14, 1.22, 0.62) | move(0.37 * lb, -0.82, 0.095)
+_front_L = _shoulder_L | add(_upper_arm_L) | add(_forearm_L) | add(_ffoot_L)
+
+# 3. Massive muscular sauropod hind legs (+X ~ 0.40m, Z ~ -0.32m)
+_hip_haunch_L = sphere(0.28 * lb, segs=10) | scale(0.86, 1.32, 1.24) | move(0.34 * lb, 0.34, 1.28)
+_thigh_L = sweep(oval(0.200 * lb, 0.240 * lb, 0, 12, 0.20), [(0.34 * lb, 0.34, 1.28), (0.40 * lb, 0.14, 0.68)], scale_end=0.76)
+_calf_L = sweep(oval(0.155 * lb, 0.175 * lb, 0, 10, 0.18), [(0.40 * lb, 0.14, 0.70), (0.39 * lb, 0.32, 0.30)], scale_end=0.84)
+_instep_L = sweep(oval(0.135 * lb, 0.145 * lb, 0, 10, 0.18), [(0.39 * lb, 0.30, 0.32), (0.39 * lb, 0.22, 0.12)], scale_end=0.98)
+_hfoot_L = sphere(0.170 * lb, segs=10) | scale(1.16, 1.24, 0.62) | move(0.39 * lb, 0.20, 0.095)
+_hind_L = _hip_haunch_L | add(_thigh_L) | add(_calf_L) | add(_instep_L) | add(_hfoot_L)
+
+_lip_y = 2.09
+_pal_len = 0.42 * hs * sn
+_pal_front = _sn_tip + 0.04
+_palate_cut = box(0.36 * hs, _pal_len, 0.14 * hs) | move(0, -(_pal_front - _pal_len * 0.5), _lip_y - 0.07 * hs)
+_eye_y = -3.22
+_eye_z = 2.24
+_eye_cut_L = sphere(0.046 * hs, segs=10) | scale(1.25, 1.15, 0.95) | move(0.175 * hs, _eye_y, _eye_z)
+_naris_cut_L = sphere(0.028 * hs, segs=8) | scale(1.9, 1.35, 0.95) | move(0.088 * hs, -(_sn_tip - 0.14 * hs * sn), 2.20)
+
+_fused_body = (
+  _spine
+  | add(_dorsal_ridge)
+  | add(_front_L | mirror(x))
+  | add(_hind_L | mirror(x))
+  | remesh(voxel_size=0.056)
+  | decimate(ratio=0.38)
+)
+
+body__skin__hull = (
+  _fused_body
+  | cut(_palate_cut)
+  | cut(_eye_cut_L | mirror(x))
+  | cut(_naris_cut_L | mirror(x))
+  | smooth(48)
+  | mat("skin", color=(0.44, 0.36, 0.28), roughness=0.76)
+)
+
+head__eye__eye_L = sphere(0.036 * hs, segs=10) | scale(0.84, 1.06, 0.94) | move(0.148 * hs, _eye_y, _eye_z) | smooth(45) | mat("eye", color=(0.88, 0.68, 0.24), roughness=0.16)
+head__eye__eye_R = sphere(0.036 * hs, segs=10) | scale(0.84, 1.06, 0.94) | move(-0.148 * hs, _eye_y, _eye_z) | smooth(45) | mat("eye", color=(0.88, 0.68, 0.24), roughness=0.16)
+
+_jaw_z0 = 3.06
+_jaw_y0 = 2.06
+_jaw_z1 = _sn_tip - 0.02 * hs * sn
+_jaw_y1 = 2.02
+_mand_raw = loft([
+  (_jaw_z0, oval(0.125 * hs, 0.068 * jd * hs, _jaw_y0, 10, 0.2)),
+  (_jaw_z0 + 0.22 * hs * sn, oval(0.112 * hs, 0.060 * jd * hs, _jaw_y0 - 0.015, 10, 0.22)),
+  (_jaw_z1, oval(0.072 * hs, 0.044 * jd * hs, _jaw_y1, 10, 0.18))
+]) | rot(90, 0, 0) | subsurf(levels=1)
+jaw__skin__mandible = _mand_raw | smooth(44) | mat("skin", color=(0.58, 0.48, 0.38), roughness=0.78)
+
+# Blunt sauropod hoof-nails split by limb (zero floor-spanning bar)
+_claw = cone(0.048 * ct, 0.016 * ct, 0.10 * ct, segs=8) | rot(85, 0, 0)
+_fbar_L = tube([(0.28 * lb, -0.92 * lb, 0.056), (0.37 * lb, -0.96 * lb, 0.058), (0.46 * lb, -0.92 * lb, 0.056)], r=0.028)
+body__bone__claws_front_L = _fbar_L | add(_claw, at=[(0.28 * lb, -0.96 * lb, 0.056), (0.37 * lb, -1.00 * lb, 0.058), (0.46 * lb, -0.96 * lb, 0.056)]) | smooth(28) | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.55)
+_fbar_R = tube([(-0.28 * lb, -0.92 * lb, 0.056), (-0.37 * lb, -0.96 * lb, 0.058), (-0.46 * lb, -0.92 * lb, 0.056)], r=0.028)
+body__bone__claws_front_R = _fbar_R | add(_claw, at=[(-0.28 * lb, -0.96 * lb, 0.056), (-0.37 * lb, -1.00 * lb, 0.058), (-0.46 * lb, -0.96 * lb, 0.056)]) | smooth(28) | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.55)
+
+_hbar_L = tube([(0.30 * lb, 0.10, 0.056), (0.39 * lb, 0.06, 0.058), (0.48 * lb, 0.10, 0.056)], r=0.028)
+body__bone__claws_hind_L = _hbar_L | add(_claw, at=[(0.30 * lb, 0.06, 0.056), (0.39 * lb, 0.02, 0.058), (0.48 * lb, 0.06, 0.056)]) | smooth(28) | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.55)
+_hbar_R = tube([(-0.30 * lb, 0.10, 0.056), (-0.39 * lb, 0.06, 0.058), (-0.48 * lb, 0.10, 0.056)], r=0.028)
+body__bone__claws_hind_R = _hbar_R | add(_claw, at=[(-0.30 * lb, 0.06, 0.056), (-0.39 * lb, 0.02, 0.058), (-0.48 * lb, 0.06, 0.056)]) | smooth(28) | mat("bone", color=(0.30, 0.26, 0.22), roughness=0.55)
+
+head__mouth__palate = loft([
+  (_jaw_z0 + 0.08 * hs, oval(0.085 * hs, 0.020 * hs, _lip_y + 0.014, 8, 0.2)),
+  (_jaw_z1 - 0.06 * hs * sn, oval(0.050 * hs, 0.014 * hs, _lip_y + 0.014, 8, 0.2))
+]) | rot(90, 0, 0) | smooth(40) | mat("mouth", color=(0.56, 0.20, 0.22), roughness=0.35)
+
+jaw__mouth__tongue = loft([
+  (_jaw_z0 + 0.10 * hs, oval(0.060 * hs, 0.020 * hs, _jaw_y0 - 0.008, 8, 0.1)),
+  (_jaw_z1 - 0.08 * hs * sn, oval(0.032 * hs, 0.012 * hs, _jaw_y1 + 0.016, 8, 0.1))
+]) | rot(90, 0, 0) | subsurf(levels=1) | smooth(40) | mat("mouth", color=(0.72, 0.28, 0.32), roughness=0.28)

@@ -34,6 +34,7 @@ import {
   Snowflake,
   Sparkles,
   Swords,
+  Users,
   Volume2,
   VolumeX,
   Wind,
@@ -64,6 +65,53 @@ import {
 
 import { ActiveDrawer, SettingsTab } from './gameUiTypes';
 
+const SPECIES_EGG_THEMES: Record<
+  SpeciesId,
+  { shell: string; shade: string; spot: string }
+> = {
+  trex: { shell: '#F97316', shade: '#9A3412', spot: '#FDE047' },
+  raptor: { shell: '#EF4444', shade: '#7F1D1D', spot: '#FCA5A5' },
+  triceratops: { shell: '#84CC16', shade: '#3F6212', spot: '#FEF08A' },
+  spinosaurus: { shell: '#06B6D4', shade: '#155E75', spot: '#A5F3FC' },
+  pteranodon: { shell: '#38BDF8', shade: '#075985', spot: '#E0F2FE' },
+  quetzalcoatlus: { shell: '#F59E0B', shade: '#92400E', spot: '#FEF3C7' },
+  mosasaurus: { shell: '#0EA5E9', shade: '#0C4A6E', spot: '#7DD3FC' },
+  plesiosaurus: { shell: '#2DD4BF', shade: '#115E59', spot: '#CCFBF1' },
+  titanosaurus: { shell: '#34D399', shade: '#065F46', spot: '#D1FAE5' },
+  stegosaurus: { shell: '#A855F7', shade: '#581C87', spot: '#FDE047' },
+  ankylosaurus: { shell: '#FBBF24', shade: '#78350F', spot: '#EA580C' },
+  parasaurolophus: { shell: '#22C55E', shade: '#14532D', spot: '#FDE047' },
+};
+
+function SpottedEggIcon({ speciesId }: { speciesId: SpeciesId }) {
+  const theme = SPECIES_EGG_THEMES[speciesId];
+  return (
+    <svg
+      viewBox="0 0 28 34"
+      className="h-7 w-6 shrink-0 drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`egg-${speciesId}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor={theme.shell} />
+          <stop offset="100%" stopColor={theme.shade} />
+        </linearGradient>
+      </defs>
+      <path
+        d="M14 2C8.4 2 3.5 11.2 3.5 19.6C3.5 26.8 8.1 32 14 32C19.9 32 24.5 26.8 24.5 19.6C24.5 11.2 19.6 2 14 2Z"
+        fill={`url(#egg-${speciesId})`}
+        stroke="#FFF7ED"
+        strokeOpacity="0.45"
+        strokeWidth="1.2"
+      />
+      <circle cx="10.2" cy="12.5" r="2.2" fill={theme.spot} fillOpacity="0.88" />
+      <circle cx="17.8" cy="17" r="2.6" fill={theme.spot} fillOpacity="0.85" />
+      <circle cx="10.8" cy="24.2" r="2.1" fill={theme.spot} fillOpacity="0.82" />
+      <ellipse cx="10" cy="8.5" rx="2.1" ry="3.4" transform="rotate(-18 10 8.5)" fill="#FFFFFF" fillOpacity="0.32" />
+    </svg>
+  );
+}
+
 export function ChampionSelectionOverlay({
   hud,
   saved,
@@ -81,6 +129,9 @@ export function ChampionSelectionOverlay({
   primalSkins,
   unlockedMarvelCount,
   allMarvelUnlocked,
+  peacefulMode,
+  handleTogglePeaceful,
+  onOpenCoop,
   handleSelectSpecies,
   handleSelectSkin,
   handleUnlockAllMarvelSkins,
@@ -104,6 +155,9 @@ export function ChampionSelectionOverlay({
   primalSkins: SkinPalette[];
   unlockedMarvelCount: number;
   allMarvelUnlocked: boolean;
+  peacefulMode: boolean;
+  handleTogglePeaceful: () => void;
+  onOpenCoop: () => void;
   handleSelectSpecies: (id: SpeciesId) => void;
   handleSelectSkin: (skinId: string) => void;
   handleUnlockAllMarvelSkins: () => void;
@@ -141,18 +195,37 @@ export function ChampionSelectionOverlay({
                     Dino Simulator
                   </h1>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleToggleMute}
-                  aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-                  className="d3-bevel-slot flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-[3px] text-[#E6D3B3] transition-colors hover:border-[#E5B869]"
-                >
-                  {muted ? (
-                    <VolumeX className="h-4 w-4" />
-                  ) : (
-                    <Volume2 className="h-4 w-4" />
-                  )}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onOpenCoop}
+                    title="Chơi chung Co-op với Bố/Mẹ hoặc Bạn bè"
+                    className={`flex h-11 sm:h-10 items-center gap-1.5 rounded-[3px] border px-2.5 text-xs font-bold transition-colors ${
+                      hud.coop.connected
+                        ? 'border-[#38BDF8]/75 bg-[#0C2A44] text-[#7DD3FC]'
+                        : 'border-[#9A7544]/55 bg-[#19110D] text-[#E6D3B3] hover:border-[#38BDF8]/75 hover:text-[#7DD3FC]'
+                    }`}
+                  >
+                    <Users className="h-4 w-4" />
+                    <span>
+                      {hud.coop.connected
+                        ? `Phòng ${hud.coop.roomCode}`
+                        : 'Chơi chung'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleMute}
+                    aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                    className="d3-bevel-slot flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-[3px] text-[#E6D3B3] transition-colors hover:border-[#E5B869]"
+                  >
+                    {muted ? (
+                      <VolumeX className="h-4 w-4" />
+                    ) : (
+                      <Volume2 className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               <p className="hidden sm:block mt-3 text-sm leading-relaxed text-[#C9B9A3]">
@@ -162,11 +235,59 @@ export function ChampionSelectionOverlay({
 
               <div className="hidden sm:block d3-brass-rule mt-3.5" />
 
+              {/* Kid-Friendly Peaceful Mode Toggle */}
+              <button
+                type="button"
+                onClick={handleTogglePeaceful}
+                className={`mt-2.5 sm:mt-3.5 flex w-full items-center justify-between gap-2.5 rounded-[4px] border px-3 py-2 text-left transition-all ${
+                  peacefulMode
+                    ? 'border-[#34D399]/65 bg-gradient-to-r from-[#064E3B]/70 via-[#065F46]/45 to-[#0D1A16] text-[#D1FAE5]'
+                    : 'border-[#F59E0B]/55 bg-gradient-to-r from-[#451A03]/70 via-[#29130A] to-[#140C09] text-[#FDE68A]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${
+                      peacefulMode
+                        ? 'border-[#34D399]/70 bg-[#059669]/30 text-[#6EE7B7]'
+                        : 'border-[#F59E0B]/60 bg-[#D97706]/25 text-[#FBBF24]'
+                    }`}
+                  >
+                    {peacefulMode ? (
+                      <Shield className="h-3.5 w-3.5" />
+                    ) : (
+                      <Swords className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-display text-xs sm:text-[13px] font-bold truncate">
+                      {peacefulMode
+                        ? 'Chế độ Bé Chơi: BẬT (An toàn)'
+                        : 'Chế độ Chiến Đấu: BẬT'}
+                    </div>
+                    <div className="text-[10px] opacity-85 truncate">
+                      {peacefulMode
+                        ? 'Khủng long quanh đảo hiền hòa, không cắn bé'
+                        : 'Thú săn mồi hoang dã chủ động tấn công'}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                    peacefulMode
+                      ? 'border-[#6EE7B7]/60 bg-[#10B981]/25 text-[#A7F3D0]'
+                      : 'border-[#FBBF24]/50 bg-[#F59E0B]/20 text-[#FDE68A]'
+                  }`}
+                >
+                  {peacefulMode ? 'BẬT' : 'TẮT'}
+                </span>
+              </button>
+
               {/* Champion Species Grid */}
               <div className="mt-2.5 sm:mt-3.5">
                 <div className="flex items-center justify-between text-xs text-[#A9957B]">
                   <span className="font-display font-bold tracking-wide text-[#EED9B7]">
-                    Select Champion
+                    Chọn Trứng Khủng Long ({SPECIES_LIST.length})
                   </span>
                   <span className="font-mono tabular-nums text-[#F5C16C]">
                     {hud.dna} DNA Banked
@@ -195,24 +316,27 @@ export function ChampionSelectionOverlay({
                         key={sp.id}
                         type="button"
                         onClick={() => handleSelectSpecies(sp.id)}
-                        className={`min-h-[48px] rounded-[3px] border px-2.5 py-2 sm:px-3 sm:py-2 text-left transition-all ${
+                        className={`min-h-[52px] flex items-center gap-2 rounded-[3px] border px-2 py-2 sm:px-2.5 sm:py-2 text-left transition-all ${
                           selected
                             ? 'border-[#E5B869] bg-gradient-to-b from-[#2B1D16] to-[#1A110D] shadow-[inset_0_0_14px_rgba(245,158,11,0.16)]'
                             : 'border-[#7A5E3D]/30 bg-[#120D0B] hover:border-[#B58C52]/65'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <div className="truncate font-display text-xs sm:text-sm font-bold text-[#F5E6CC]">
-                            {sp.name}
+                        <SpottedEggIcon speciesId={sp.id} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <div className="truncate font-display text-xs sm:text-sm font-bold text-[#F5E6CC]">
+                              {sp.name}
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-[2px] border px-1 py-0.2 font-mono text-[8px] font-bold tracking-wider ${domainBadge.cls}`}
+                            >
+                              {domainBadge.label}
+                            </span>
                           </div>
-                          <span
-                            className={`shrink-0 rounded-[2px] border px-1 py-0.2 font-mono text-[8.5px] font-bold tracking-wider ${domainBadge.cls}`}
-                          >
-                            {domainBadge.label}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 truncate text-[10px] sm:text-[11px] text-[#B69F80]">
-                          {sp.subtitle}
+                          <div className="mt-0.5 truncate text-[10px] sm:text-[10.5px] text-[#B69F80]">
+                            {sp.subtitle}
+                          </div>
                         </div>
                       </button>
                     );

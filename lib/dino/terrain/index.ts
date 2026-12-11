@@ -4,4 +4,7 @@ export * from './zoneManifests';
 export * from './ezTreeFactory';
 export * from './rockSculptor';
 export * from './propGeometries';
+export * from './landmarkBuilder';
+export * from './mapGenerator';
+export * from './mapExporter';
 export * from './worldBuilder';

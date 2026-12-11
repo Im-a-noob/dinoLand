@@ -425,7 +425,7 @@ export function createGeologicalRockVariants(): [
   THREE.BufferGeometry,
   THREE.BufferGeometry,
 ] {
-  // Variant 0: Clustered Granite Outcrop (Hero fractured boulder + 2 nested companion scree stones)
+  // Variant 0: Clustered Weathered Boulder Outcrop (Hero fractured boulder + 2 nested companion scree stones)
   const heroBoulder = buildSingleSculptedRock({
     seed: 4109,
     radius: 1.18,
@@ -438,12 +438,12 @@ export function createGeologicalRockVariants(): [
     ridgeAmp: 0.22,
     strataAmp: 0.06,
     strataFreq: 5.5,
-    groundEmbedY: -0.14,
-    baseHex: '#D8DBD4',
-    creviceHex: '#6E7378',
-    edgeHex: '#F3F5EE',
-    mossHex: '#92A87C',
-    mossStrength: 0.36,
+    groundEmbedY: -0.06,
+    baseHex: '#8C9089',
+    creviceHex: '#2F3338',
+    edgeHex: '#BDBCB2',
+    mossHex: '#4E6E3B',
+    mossStrength: 0.44,
     uvScale: 0.58,
     creaseDeg: 42,
   });
@@ -460,17 +460,17 @@ export function createGeologicalRockVariants(): [
     ridgeAmp: 0.14,
     strataAmp: 0.04,
     strataFreq: 6.2,
-    groundEmbedY: -0.12,
-    baseHex: '#CFD3CC',
-    creviceHex: '#666B70',
-    edgeHex: '#ECEFE8',
-    mossHex: '#8AA076',
-    mossStrength: 0.32,
+    groundEmbedY: -0.05,
+    baseHex: '#848881',
+    creviceHex: '#2D3035',
+    edgeHex: '#B5B4AA',
+    mossHex: '#4B6A39',
+    mossStrength: 0.4,
     uvScale: 0.78,
     creaseDeg: 40,
   });
   screeA.rotateY(1.1);
-  screeA.translate(0.95, -0.02, 0.52);
+  screeA.translate(0.95, -0.01, 0.52);
 
   const screeB = buildSingleSculptedRock({
     seed: 4219,
@@ -484,22 +484,22 @@ export function createGeologicalRockVariants(): [
     ridgeAmp: 0.12,
     strataAmp: 0.03,
     strataFreq: 6.8,
-    groundEmbedY: -0.12,
-    baseHex: '#C8CCC6',
-    creviceHex: '#62676C',
-    edgeHex: '#E8ECE4',
-    mossHex: '#849A70',
-    mossStrength: 0.28,
+    groundEmbedY: -0.05,
+    baseHex: '#7E827C',
+    creviceHex: '#2A2D32',
+    edgeHex: '#AEADA3',
+    mossHex: '#466436',
+    mossStrength: 0.36,
     uvScale: 0.85,
     creaseDeg: 40,
   });
   screeB.rotateY(-0.85);
-  screeB.translate(-0.88, -0.04, -0.46);
+  screeB.translate(-0.88, -0.02, -0.46);
 
   const variantCluster = mergeNonIndexedRockParts([heroBoulder, screeA, screeB]);
   variantCluster.computeBoundingSphere();
 
-  // Variant 1: Stratified Flat-Topped Sedimentary Slab (wide terraced outcrop)
+  // Variant 1: Stratified Flat-Topped Sedimentary Slab (wide terraced mossy outcrop)
   const mainSlab = buildSingleSculptedRock({
     seed: 7823,
     radius: 1.24,
@@ -512,12 +512,12 @@ export function createGeologicalRockVariants(): [
     ridgeAmp: 0.18,
     strataAmp: 0.11,
     strataFreq: 7.4,
-    groundEmbedY: -0.14,
-    baseHex: '#DADCD4',
-    creviceHex: '#717579',
-    edgeHex: '#F4F6EE',
-    mossHex: '#96AC7E',
-    mossStrength: 0.44,
+    groundEmbedY: -0.06,
+    baseHex: '#948F84',
+    creviceHex: '#35373A',
+    edgeHex: '#C2BCB0',
+    mossHex: '#52743F',
+    mossStrength: 0.56,
     uvScale: 0.54,
     creaseDeg: 38,
   });
@@ -534,12 +534,12 @@ export function createGeologicalRockVariants(): [
     ridgeAmp: 0.12,
     strataAmp: 0.07,
     strataFreq: 8.2,
-    groundEmbedY: -0.05,
-    baseHex: '#DFE1D9',
-    creviceHex: '#75797E',
-    edgeHex: '#F7F8F1',
-    mossHex: '#9EB386',
-    mossStrength: 0.48,
+    groundEmbedY: -0.04,
+    baseHex: '#9B968B',
+    creviceHex: '#383A3E',
+    edgeHex: '#C9C3B7',
+    mossHex: '#587A44',
+    mossStrength: 0.56,
     uvScale: 0.72,
     creaseDeg: 38,
   });
@@ -549,7 +549,7 @@ export function createGeologicalRockVariants(): [
   const variantSlab = mergeNonIndexedRockParts([mainSlab, upperLedge]);
   variantSlab.computeBoundingSphere();
 
-  // Variant 2: Angular Fractured Cliff Crag (taller dramatic cleavage spire)
+  // Variant 2: Angular Fractured Cliff Crag (taller dark volcanic/slate cleavage spire)
   const variantCrag = buildSingleSculptedRock({
     seed: 9511,
     radius: 1.15,
@@ -562,12 +562,12 @@ export function createGeologicalRockVariants(): [
     ridgeAmp: 0.28,
     strataAmp: 0.07,
     strataFreq: 5.0,
-    groundEmbedY: -0.16,
-    baseHex: '#D2D6D1',
-    creviceHex: '#63686E',
-    edgeHex: '#EEF1EA',
-    mossHex: '#879E74',
-    mossStrength: 0.28,
+    groundEmbedY: -0.06,
+    baseHex: '#7B8084',
+    creviceHex: '#282C32',
+    edgeHex: '#B2B5B8',
+    mossHex: '#466238',
+    mossStrength: 0.34,
     uvScale: 0.56,
     creaseDeg: 36,
   });
@@ -649,7 +649,7 @@ export function createColumnarBasaltMonolithGeometry(): THREE.BufferGeometry {
     geo.rotateY(col.rotY);
     geo.rotateX(col.tiltX);
     geo.rotateZ(col.tiltZ);
-    geo.translate(col.ox, -0.18, col.oz);
+    geo.translate(col.ox, -0.04, col.oz);
 
     applyCubicUvsAndCreaseNormals(geo, 0.55, 28);
 
@@ -702,7 +702,7 @@ export function createColumnarBasaltMonolithGeometry(): THREE.BufferGeometry {
       ridgeAmp: 0.14,
       strataAmp: 0.03,
       strataFreq: 6.0,
-      groundEmbedY: -0.14,
+      groundEmbedY: -0.04,
       baseHex: '#353A42',
       creviceHex: '#17191E',
       edgeHex: '#6A6965',
